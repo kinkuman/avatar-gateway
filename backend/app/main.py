@@ -296,11 +296,25 @@ def _agent_response_instructions(motion_catalog: MotionCatalog) -> str:
 
 ツール出力、根拠、数値、コード、パスなどの詳細は、タグの外へ書いてください。
 """.strip()
+    # この経路の会話履歴はrole/contentの文字列へ縮約され、 assistant側のtool_call構造が復元されない。
+    # 過去の自分のツール呼び出しを模倣できないため、実行前の宣言だけで終わらない規則を明示する。
+    tool_call_instructions = """
+# ツール実行の誠実さ
+
+この会話へ届く履歴は本文の文字列だけに縮約されていて、あなたが過去に実際に tool call した構造は見えません。
+だから履歴を見た模倣ではなく、毎回いま決める必要があります。
+
+- 実行していない動作を実行したように述べない。ファイルを読んだ、実行した、確認した、数はこうだと書く前に、必ず実際にツールを呼ぶ。
+- 「調べます」「確認します」と宣言しただけで回答を終えない。同じ回答の中でツールを呼び切ってから結果を書く。
+- ツール結果で裏づけられない事実(ファイルの中身、システム状態、数値、固有名)を結論として書かない。
+- 呼ぶべき場面で呼ばずに語る方が安いと感じても、その選び方は禁止です。迷ったら呼ぶ。
+""".strip()
     motion_instructions = motion_catalog.selection_prompt()
     interaction_instructions = touch_response_instructions()
+    parts = [interaction_instructions, speech_instructions, tool_call_instructions]
     if motion_instructions:
-        return f"{motion_instructions}\n\n{interaction_instructions}\n\n{speech_instructions}"
-    return f"{interaction_instructions}\n\n{speech_instructions}"
+        parts.insert(0, motion_instructions)
+    return "\n\n".join(parts)
 
 
 def _present_session_messages(

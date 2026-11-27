@@ -61,6 +61,16 @@ def test_agent_speech_instruction_distinguishes_conversation_and_tool_results() 
     assert "ファイルパス" in instructions
 
 
+def test_agent_instructions_require_real_tool_calls() -> None:
+    """履歴が文字列へ縮約される経路では、実行したふりだけを禁じる規則が必要。"""
+    instructions = main_module._agent_response_instructions(MotionCatalog((), None))
+
+    assert "# ツール実行の誠実さ" in instructions
+    assert "縮約" in instructions
+    assert "必ず実際にツールを呼ぶ" in instructions
+    assert "宣言しただけで回答を終えない" in instructions
+
+
 @pytest.mark.asyncio
 async def test_health_returns_runtime_capabilities(
     monkeypatch: pytest.MonkeyPatch,
