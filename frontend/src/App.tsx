@@ -2240,6 +2240,7 @@ export default function App() {
           ))}
           onCameraChange={setCurrentCamera}
           faceFollowRef={faceFollowRef}
+          parallaxEnabled={gazeSettings.parallax && gazeSettings.faceFollow}
           onTouchHitboxProfileChange={handleTouchHitboxProfileChange}
           onVrmTouchDetected={activateAudioContext}
           onVrmTouch={handleVrmTouch}
@@ -2436,12 +2437,14 @@ export default function App() {
                     onGazeEnabled={(enabled) => updateGazeSettings({ ...gazeSettings, enabled })}
                     faceFollow={gazeSettings.faceFollow}
                     faceFollowStatus={faceFollowStatus}
+                    parallax={gazeSettings.parallax}
                     detectEase={gazeSettings.detectEase}
                     gazeMessageSync={gazeSettings.gazeMessageSync}
                     onFaceFollow={(enabled) => {
                       if (!enabled) faceFollowRef.current = null
                       updateGazeSettings({ ...gazeSettings, faceFollow: enabled })}
                     }
+                    onParallax={(enabled) => updateGazeSettings({ ...gazeSettings, parallax: enabled })}
                     onDetectEase={(enabled) => updateGazeSettings({ ...gazeSettings, detectEase: enabled })}
                     onGazeMessageSync={(enabled) => updateGazeSettings({ ...gazeSettings, gazeMessageSync: enabled })}
                     onGazeEnroll={() => setGazeEnrolling(true)}

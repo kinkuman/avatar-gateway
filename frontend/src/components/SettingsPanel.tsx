@@ -38,10 +38,12 @@ interface Props {
   gazeJobFound: boolean | null
   faceFollow: boolean
   faceFollowStatus: string
+  parallax: boolean
   detectEase: boolean
   gazeMessageSync: boolean
   onGazeEnabled: (enabled: boolean) => void
   onFaceFollow: (enabled: boolean) => void
+  onParallax: (enabled: boolean) => void
   onDetectEase: (enabled: boolean) => void
   onGazeMessageSync: (enabled: boolean) => void
   onGazeEnroll: () => void
@@ -71,10 +73,12 @@ export default function SettingsPanel({
   gazeJobFound,
   faceFollow,
   faceFollowStatus,
+  parallax,
   detectEase,
   gazeMessageSync,
   onGazeEnabled,
   onFaceFollow,
+  onParallax,
   onDetectEase,
   onGazeMessageSync,
   onGazeEnroll,
@@ -460,6 +464,18 @@ export default function SettingsPanel({
               </span>
             </label>
             {faceFollow && <small className="gaze-setting-status">{t('settings.face.status', { status: translateMessage(faceFollowStatus) })}</small>}
+
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={parallax}
+                onChange={(event) => onParallax(event.target.checked)}
+              />
+              <span>
+                <strong>{t('settings.parallax.enabled')}</strong>
+                <small>{t('settings.parallax.description')}</small>
+              </span>
+            </label>
 
             <label className="settings-toggle">
               <input

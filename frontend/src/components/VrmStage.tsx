@@ -64,6 +64,7 @@ interface Props {
   onVrmTouchDetected: () => void
   onVrmTouch: (input: VrmTouchInput) => void
   faceFollowRef: { current: FaceFollowAngles | null }
+  parallaxEnabled: boolean
 }
 
 interface HitboxEditorPosition {
@@ -147,6 +148,7 @@ export default function VrmStage({
   onVrmTouchDetected,
   onVrmTouch,
   faceFollowRef,
+  parallaxEnabled,
 }: Props) {
   useTranslation()
   const hostRef = useRef<HTMLDivElement>(null)
@@ -172,6 +174,7 @@ export default function VrmStage({
   const mirrorHitboxesRef = useRef(true)
   const hitboxProfileCallbackRef = useRef(onTouchHitboxProfileChange)
   const effectiveTouchModeRef = useRef(false)
+  const parallaxEnabledRef = useRef(parallaxEnabled)
   const localMotionDragDepthRef = useRef(0)
   const [loadProgress, setLoadProgress] = useState<number | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -263,7 +266,8 @@ export default function VrmStage({
     expressionRef.current = avatarExpression
     suppressBlinkDuringExpressionRef.current = suppressBlinkDuringExpression
     analyserRef.current = analyser
-  }, [avatarState, avatarExpression, suppressBlinkDuringExpression, analyser])
+    parallaxEnabledRef.current = parallaxEnabled
+  }, [avatarState, avatarExpression, suppressBlinkDuringExpression, analyser, parallaxEnabled])
 
   useEffect(() => {
     statusCallbackRef.current = onMotionStatus
@@ -548,6 +552,72 @@ export default function VrmStage({
       })
     }
     controls.addEventListener('end', publishCamera)
+
+    const parallaxRest = new THREE.Vector3()
+    const parallaxRestQuaternion = new THREE.Quaternion()
+    const parallaxView = new THREE.Vector3()
+    const parallaxOffset = new THREE.Vector3()
+    const parallaxUp = new THREE.Vector3()
+    const parallaxRight = new THREE.Vector3()
+    let parallaxX = 0
+    let parallaxY = 0
+    let parallaxZ = 0
+    let parallaxActive = false
+    /**
+     * 顔の位置で視点だけをずらします。
+     * 位置と向きは描画にだけ使い、次のOrbitControlsの前に戻します。残すとずれが回転や接近として取り込まれます。
+     */
+    const restoreParallax = () => {
+      if (!parallaxActive) return
+      camera.position.copy(parallaxRest)
+      camera.quaternion.copy(parallaxRestQuaternion)
+      parallaxActive = false
+    }
+    const applyParallax = (delta: number) => {
+      restoreParallax()
+      const face = parallaxEnabledRef.current ? faceFollowRef.current : null
+      // 映像の左は向かい合う相手の右なので、顔追従のヨーと同じく符号を反転する。
+      const targetX = face ? Math.min(1, Math.max(-1, -face.horizontal)) : 0
+      const targetY = face ? Math.min(1, Math.max(-1, -face.vertical)) : 0
+      // 枠の大小は距離そのものではない。前後は左右より弱く、顔を向いただけでは寄らないようにする。
+      const targetZ = face ? Math.min(0.35, Math.max(-0.35, face.depth * 0.35)) : 0
+      const blend = 1 - Math.exp(-6 * delta)
+      parallaxX += (targetX - parallaxX) * blend
+      parallaxY += (targetY - parallaxY) * blend
+      parallaxZ += (targetZ - parallaxZ) * blend
+      if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005 && Math.abs(parallaxZ) < 0.0005) return
+      parallaxRest.copy(camera.position)
+      parallaxRestQuaternion.copy(camera.quaternion)
+      parallaxView.copy(controls.target).sub(parallaxRest)
+      if (parallaxView.lengthSq() < 1e-8) parallaxView.set(0, 0, 1)
+      parallaxView.normalize()
+      parallaxRight.crossVectors(camera.up, parallaxView)
+      if (parallaxRight.lengthSq() < 1e-8) {
+        parallaxX = 0
+        parallaxY = 0
+        parallaxZ = 0
+        return
+      }
+      parallaxRight.normalize()
+      parallaxUp.crossVectors(parallaxView, parallaxRight).normalize()
+      const distance = parallaxRest.distanceTo(controls.target)
+      const shift = Math.min(0.06, distance * 0.025)
+      const depthShift = Math.min(0.05, distance * 0.02)
+      parallaxOffset.copy(parallaxRight).multiplyScalar(parallaxX * shift)
+      parallaxOffset.addScaledVector(parallaxUp, parallaxY * shift)
+      parallaxOffset.addScaledVector(parallaxView, parallaxZ * depthShift)
+      camera.position.copy(parallaxRest).add(parallaxOffset)
+      const moved = camera.position.distanceTo(controls.target)
+      if (moved < controls.minDistance || moved > controls.maxDistance) {
+        camera.position.copy(parallaxRest)
+        parallaxX = 0
+        parallaxY = 0
+        parallaxZ = 0
+        return
+      }
+      camera.lookAt(controls.target)
+      parallaxActive = true
+    }
 
     let vrm: VRM | null = null
     let runtime: VrmRuntime | null = null
@@ -920,7 +990,9 @@ export default function VrmStage({
         runtime.update(delta, clock.elapsedTime)
       }
       castOffControllerRef.current?.update(delta)
+      restoreParallax()
       controls.update()
+      applyParallax(delta)
       applyBackgroundDrag()
       renderer.render(scene, camera)
     }

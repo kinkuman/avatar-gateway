@@ -12,6 +12,12 @@ export interface FaceFollowAngles {
   lookPitch: number
   headYaw: number
   headPitch: number
+  /** 画面中央を0、左を負、右を正にした顔の位置です。映像の左右は反転していません。 */
+  horizontal: number
+  /** 画面中央を0、上を負、下を正にした顔の位置です。 */
+  vertical: number
+  /** 基準より顔が大きいとき正、遠いとき負になる奥行きです。 */
+  depth: number
 }
 
 export interface FaceFollowCandidate {
@@ -24,6 +30,10 @@ export const FACE_FOLLOW_LOOK_PITCH_DEGREES = 16
 export const FACE_FOLLOW_HEAD_YAW_DEGREES = 18
 export const FACE_FOLLOW_HEAD_PITCH_DEGREES = 12
 const FACE_FOLLOW_DEAD_ZONE = 0.08
+/** この枠の高さを、画面までの基準距離にします。 */
+const PARALLAX_REFERENCE_HEIGHT_RATIO = 0.42
+/** 奥行きの振れを、近づきすぎ・遠ざかりすぎない範囲へ収めます。 */
+const PARALLAX_DEPTH_LIMIT = 0.65
 /** 見失ってから正面へ戻し始めるまでの待ち時間です。短い途切れでは頭を動かしません。 */
 export const FACE_FOLLOW_HOLD_SECONDS = 2
 const FACE_FOLLOW_TRACK_RATE = 8
@@ -66,11 +76,21 @@ export function faceFollowAngles(
   const yaw = -horizontal
   // 画面の上に顔があるときは上を向く。そのままのYだと上下が逆に見えるので、ピッチの符号を反転する。
   const pitch = -vertical
+  const heightRatio = box.height / frameHeight
+  const depth = Math.min(
+    PARALLAX_DEPTH_LIMIT,
+    Math.max(-PARALLAX_DEPTH_LIMIT, (heightRatio / PARALLAX_REFERENCE_HEIGHT_RATIO) - 1),
+  )
   return {
     lookYaw: normalizeAngle(yaw * FACE_FOLLOW_LOOK_YAW_DEGREES),
     lookPitch: normalizeAngle(pitch * FACE_FOLLOW_LOOK_PITCH_DEGREES),
     headYaw: normalizeAngle(yaw * FACE_FOLLOW_HEAD_YAW_DEGREES),
     headPitch: normalizeAngle(pitch * FACE_FOLLOW_HEAD_PITCH_DEGREES),
+    // 映像の左へ動いた人は、画面の左側から覗き込む。表示の鏡映しは検出座標へ戻さない。
+    // 顔追従のヨーは、向き合った相手の右を見るためにこの値を反転する。
+    horizontal,
+    vertical,
+    depth,
   }
 }
 
