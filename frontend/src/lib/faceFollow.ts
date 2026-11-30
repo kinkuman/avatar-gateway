@@ -34,6 +34,10 @@ const FACE_FOLLOW_DEAD_ZONE = 0.08
 const PARALLAX_REFERENCE_HEIGHT_RATIO = 0.42
 /** 奥行きの振れを、近づきすぎ・遠ざかりすぎない範囲へ収めます。 */
 const PARALLAX_DEPTH_LIMIT = 0.65
+/** 画面の高さに対する、目から垂直なガラスまでの基準距離です。 */
+export const GLASS_DISTANCE_RATIO = 0.9
+/** 基準より顔が大きいとき、目をガラスへ寄せる強さです。 */
+const GLASS_EYE_DEPTH_SPAN = 0.45
 /** 見失ってから正面へ戻し始めるまでの待ち時間です。短い途切れでは頭を動かしません。 */
 export const FACE_FOLLOW_HOLD_SECONDS = 2
 const FACE_FOLLOW_TRACK_RATE = 8
@@ -143,6 +147,75 @@ function shapeOffset(value: number): number {
   const magnitude = Math.abs(clamped)
   if (magnitude <= FACE_FOLLOW_DEAD_ZONE) return 0
   return Math.sign(clamped) * ((magnitude - FACE_FOLLOW_DEAD_ZONE) / (1 - FACE_FOLLOW_DEAD_ZONE))
+}
+
+export interface GlassPoint {
+  x: number
+  y: number
+}
+
+export interface GlassEye {
+  /** ガラス中央を0、右を正にした目の位置です。単位は画面の高さです。 */
+  x: number
+  /** ガラス中央を0、上を正にした目の位置です。単位は画面の高さです。 */
+  y: number
+  /** 目から垂直なガラスまでの距離です。単位は画面の高さです。 */
+  distance: number
+}
+
+/**
+ * 映像上の顔の位置を、垂直なガラスの前にいる目の位置へ変えます。
+ * 映像の左にいる顔は、画面の左側から覗き込みます。奥の点は右へ、手前の点は左へずれます。
+ */
+export function eyeFromFace(face: FaceFollowAngles): GlassEye {
+  const span = 0.42
+  return {
+    x: Math.min(span, Math.max(-span, face.horizontal * span)),
+    y: Math.min(span, Math.max(-span, -face.vertical * span)),
+    distance: GLASS_DISTANCE_RATIO * (1 - Math.min(0.55, Math.max(-0.55, face.depth)) * GLASS_EYE_DEPTH_SPAN),
+  }
+}
+
+/**
+ * 目Eと部屋の点Pを結ぶ直線が、垂直なガラスを通る点です。
+ * ガラスは z = 0、目は z = distance にあります。Parapeek Clock のガラス投影を、傾きなしにしたものです。
+ * 奥の点は顔を動かした側へ、手前の点は反対側へずれます。
+ */
+export function projectThroughGlass(eye: GlassEye, point: GlassPoint & { z: number }): GlassPoint | null {
+  const denominator = point.z - eye.distance
+  if (!(Math.abs(denominator) > 1e-6)) return null
+  const t = -eye.distance / denominator
+  if (!(t > 0)) return null
+  return {
+    x: eye.x + t * (point.x - eye.x),
+    y: eye.y + t * (point.y - eye.y),
+  }
+}
+
+/**
+ * 目の位置を、垂直なガラスの前のカメラ位置へ変えます。
+ * ガラスはカメラから注視点までの距離に置き、画面の高さをその距離に対応させます。
+ * 顔が右へ動くと、目は左から覗き込みます。奥の点は画面上で右へ、手前の点は左へずれます。
+ */
+export function glassCameraShift(
+  eye: GlassEye,
+  glassDistance: number,
+): { x: number, y: number, windowX: number, windowY: number } | null {
+  if (!(glassDistance > 1e-4) || !(eye.distance > 1e-4)) return null
+  const scale = glassDistance / eye.distance
+  const shiftX = -eye.x * scale
+  const shiftY = eye.y * scale
+  const behind = projectThroughGlass(
+    { x: eye.x, y: eye.y, distance: eye.distance },
+    { x: 0, y: 0, z: -1 },
+  )
+  if (!behind) return null
+  return {
+    x: shiftX,
+    y: shiftY,
+    windowX: behind.x * scale,
+    windowY: behind.y * scale,
+  }
 }
 
 function approach(current: number, target: number, rate: number, delta: number): number {

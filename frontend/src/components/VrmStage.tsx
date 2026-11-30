@@ -9,6 +9,7 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
 
 import { defaultAvatarCamera, defaultAvatarMotion } from '../config/avatar'
 import type { FaceFollowAngles } from '../lib/faceFollow'
+import { eyeFromFace, glassCameraShift } from '../lib/faceFollow'
 import type {
   AvatarExpression,
   AvatarState,
@@ -555,67 +556,90 @@ export default function VrmStage({
 
     const parallaxRest = new THREE.Vector3()
     const parallaxRestQuaternion = new THREE.Quaternion()
-    const parallaxView = new THREE.Vector3()
-    const parallaxOffset = new THREE.Vector3()
-    const parallaxUp = new THREE.Vector3()
     const parallaxRight = new THREE.Vector3()
+    const parallaxUp = new THREE.Vector3()
+    const parallaxOffset = new THREE.Vector3()
     let parallaxX = 0
     let parallaxY = 0
-    let parallaxZ = 0
+    let parallaxDistance = 0.9
+    let parallaxHasFace = false
     let parallaxActive = false
+    /** 立体視中のホイールはズームではなく、注視点までの前後距離にします。 */
+    const PARALLAX_WHEEL_MIN = 0.55
+    const PARALLAX_WHEEL_MAX = 4
+    const handleParallaxWheel = (event: WheelEvent) => {
+      if (!parallaxEnabledRef.current) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      const distance = camera.position.distanceTo(controls.target)
+      const next = Math.min(PARALLAX_WHEEL_MAX, Math.max(PARALLAX_WHEEL_MIN, distance * Math.exp(event.deltaY * 0.001)))
+      camera.position.sub(controls.target).setLength(next).add(controls.target)
+      publishCamera()
+    }
+    renderer.domElement.addEventListener('wheel', handleParallaxWheel, { capture: true, passive: false })
     /**
-     * 顔の位置で視点だけをずらします。
-     * 位置と向きは描画にだけ使い、次のOrbitControlsの前に戻します。残すとずれが回転や接近として取り込まれます。
+     * 垂直なガラスの前にいる目の位置へ、カメラだけを動かします。
+     * 注視点は固定するので、奥の点と手前の点は画面上で逆方向へずれます。
+     * 動かした位置は描画の直後に戻します。描画の前に戻すと、そのフレームは正面のままになります。
+     * 次のフレームへ残すと、OrbitControlsがずれを回転や接近として取り込みます。
      */
     const restoreParallax = () => {
       if (!parallaxActive) return
+      camera.clearViewOffset()
       camera.position.copy(parallaxRest)
       camera.quaternion.copy(parallaxRestQuaternion)
       parallaxActive = false
     }
     const applyParallax = (delta: number) => {
-      restoreParallax()
       const face = parallaxEnabledRef.current ? faceFollowRef.current : null
-      // 映像の左は向かい合う相手の右なので、顔追従のヨーと同じく符号を反転する。
-      const targetX = face ? Math.min(1, Math.max(-1, -face.horizontal)) : 0
-      const targetY = face ? Math.min(1, Math.max(-1, -face.vertical)) : 0
-      // 枠の大小は距離そのものではない。前後は左右より弱く、顔を向いただけでは寄らないようにする。
-      const targetZ = face ? Math.min(0.35, Math.max(-0.35, face.depth * 0.35)) : 0
-      const blend = 1 - Math.exp(-6 * delta)
-      parallaxX += (targetX - parallaxX) * blend
-      parallaxY += (targetY - parallaxY) * blend
-      parallaxZ += (targetZ - parallaxZ) * blend
-      if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005 && Math.abs(parallaxZ) < 0.0005) return
+      if (face) {
+        const eye = eyeFromFace(face)
+        parallaxX = eye.x
+        parallaxY = eye.y
+        parallaxDistance = eye.distance
+        parallaxHasFace = true
+      } else if (!parallaxEnabledRef.current) {
+        const blend = 1 - Math.exp(-6 * delta)
+        parallaxX += (0 - parallaxX) * blend
+        parallaxY += (0 - parallaxY) * blend
+        parallaxDistance += (0.9 - parallaxDistance) * blend
+        if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005) parallaxHasFace = false
+      }
+      controls.enableZoom = !parallaxEnabledRef.current
+      if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005) return
+      const width = renderer.domElement.clientWidth
+      const height = renderer.domElement.clientHeight
+      if (!(width >= 1) || !(height >= 1)) return
+      const glassDistance = camera.position.distanceTo(controls.target)
+      const shift = glassCameraShift(
+        { x: parallaxX, y: parallaxY, distance: parallaxDistance },
+        glassDistance,
+      )
+      if (!shift) return
+      const view = controls.target.clone().sub(camera.position)
+      if (view.lengthSq() < 1e-8) return
+      view.normalize()
+      parallaxRight.crossVectors(view, camera.up)
+      if (parallaxRight.lengthSq() < 1e-8) return
+      parallaxRight.normalize()
+      parallaxUp.crossVectors(parallaxRight, view).normalize()
+      const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+      const pixelsPerWorld = height / (glassDistance * halfHeight * 2)
+      parallaxOffset.copy(parallaxRight).multiplyScalar(shift.x)
+      parallaxOffset.addScaledVector(parallaxUp, shift.y)
       parallaxRest.copy(camera.position)
       parallaxRestQuaternion.copy(camera.quaternion)
-      parallaxView.copy(controls.target).sub(parallaxRest)
-      if (parallaxView.lengthSq() < 1e-8) parallaxView.set(0, 0, 1)
-      parallaxView.normalize()
-      parallaxRight.crossVectors(camera.up, parallaxView)
-      if (parallaxRight.lengthSq() < 1e-8) {
-        parallaxX = 0
-        parallaxY = 0
-        parallaxZ = 0
-        return
-      }
-      parallaxRight.normalize()
-      parallaxUp.crossVectors(parallaxView, parallaxRight).normalize()
-      const distance = parallaxRest.distanceTo(controls.target)
-      const shift = Math.min(0.06, distance * 0.025)
-      const depthShift = Math.min(0.05, distance * 0.02)
-      parallaxOffset.copy(parallaxRight).multiplyScalar(parallaxX * shift)
-      parallaxOffset.addScaledVector(parallaxUp, parallaxY * shift)
-      parallaxOffset.addScaledVector(parallaxView, parallaxZ * depthShift)
       camera.position.copy(parallaxRest).add(parallaxOffset)
-      const moved = camera.position.distanceTo(controls.target)
-      if (moved < controls.minDistance || moved > controls.maxDistance) {
-        camera.position.copy(parallaxRest)
-        parallaxX = 0
-        parallaxY = 0
-        parallaxZ = 0
-        return
-      }
       camera.lookAt(controls.target)
+      camera.setViewOffset(
+        width,
+        height,
+        shift.windowX * pixelsPerWorld,
+        -shift.windowY * pixelsPerWorld,
+        width,
+        height,
+      )
+      camera.updateProjectionMatrix()
       parallaxActive = true
     }
 
@@ -990,11 +1014,11 @@ export default function VrmStage({
         runtime.update(delta, clock.elapsedTime)
       }
       castOffControllerRef.current?.update(delta)
-      restoreParallax()
       controls.update()
       applyParallax(delta)
       applyBackgroundDrag()
       renderer.render(scene, camera)
+      restoreParallax()
     }
     animate()
 
@@ -1026,6 +1050,7 @@ export default function VrmStage({
       fitCameraRef.current = () => undefined
       setCameraReady(false)
       renderer.domElement.removeEventListener('contextmenu', preventContextMenu)
+      renderer.domElement.removeEventListener('wheel', handleParallaxWheel, true)
       controls.removeEventListener('end', publishCamera)
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown)
       renderer.domElement.removeEventListener('pointermove', handlePointerMove)

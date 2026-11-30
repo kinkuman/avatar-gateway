@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import {
   chooseFollowBox,
   createFaceFollowPose,
+  eyeFromFace,
   FACE_FOLLOW_HOLD_SECONDS,
   faceFollowAngles,
+  glassCameraShift,
   largestFaceBox,
+  projectThroughGlass,
   stepFaceFollow,
 } from '../src/lib/faceFollow.ts'
 import { readGazeSettings, writeGazeSettings } from '../src/lib/gazeFace.ts'
@@ -51,6 +54,19 @@ assert.ok(far.depth < -0.4)
 const reference = faceFollowAngles({ x: 220, y: 139, width: 200, height: 202 }, 640, 480)
 assert.ok(reference)
 assert.ok(Math.abs(reference.depth) < 0.05)
+
+const lookingRight = faceFollowAngles({ x: 600, y: 200, width: 40, height: 80 }, 640, 480)
+if (!lookingRight) throw new Error('right face missing')
+const rightEye = eyeFromFace(lookingRight)
+assert.ok(rightEye.x > 0.3)
+const rightShift = glassCameraShift(rightEye, 1.6)
+if (!rightShift) throw new Error('glass shift missing')
+assert.ok(rightShift.x < -0.4)
+const farPoint = projectThroughGlass(rightEye, { x: 0, y: 0, z: -1 })
+const nearPoint = projectThroughGlass(rightEye, { x: 0, y: 0, z: 0.2 })
+if (!farPoint || !nearPoint) throw new Error('glass hit missing')
+assert.ok(farPoint.x > 0.15)
+assert.ok(nearPoint.x < -0.05)
 
 assert.equal(faceFollowAngles({ x: 0, y: 0, width: 0, height: 10 }, 640, 480), null)
 assert.equal(faceFollowAngles({ x: 0, y: 0, width: 10, height: 10 }, 0, 480), null)
