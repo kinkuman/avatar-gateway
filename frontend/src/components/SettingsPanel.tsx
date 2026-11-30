@@ -134,7 +134,7 @@ export default function SettingsPanel({
               ))}
             </select>
           </label>
-          {backgrounds.some((background) => background.file === settings.background.file && background.kind === 'model') && (
+          {backgrounds.some((background) => background.file === settings.background.file && background.kind === 'model') ? (
             <div className="settings-room-placement">
               {(['x', 'z', 'y'] as const).map((axis) => (
                 <label className="settings-range" key={axis}>
@@ -208,22 +208,23 @@ export default function SettingsPanel({
                 />
               </label>
             </div>
+          ) : (
+            <label className="settings-select">
+              <span>{t('settings.background.fit')}</span>
+              <select
+                value={settings.background.fit}
+                onChange={(event) => onChange({
+                  background: {
+                    ...settings.background,
+                    fit: event.target.value === 'contain' ? 'contain' : 'cover',
+                  },
+                })}
+              >
+                <option value="cover">{t('settings.background.cover')}</option>
+                <option value="contain">{t('settings.background.contain')}</option>
+              </select>
+            </label>
           )}
-          <label className="settings-select">
-            <span>{t('settings.background.fit')}</span>
-            <select
-              value={settings.background.fit}
-              onChange={(event) => onChange({
-                background: {
-                  ...settings.background,
-                  fit: event.target.value === 'contain' ? 'contain' : 'cover',
-                },
-              })}
-            >
-              <option value="cover">{t('settings.background.cover')}</option>
-              <option value="contain">{t('settings.background.contain')}</option>
-            </select>
-          </label>
           <div className="settings-row-actions">
             <button type="button" disabled={backgroundsLoading} onClick={onReloadBackgrounds}>
               {backgroundsLoading ? t('settings.background.loading') : t('settings.background.reload')}
