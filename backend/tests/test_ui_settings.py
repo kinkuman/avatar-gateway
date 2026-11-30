@@ -265,6 +265,7 @@ def test_background_catalog_merges_bundled_and_local_files(tmp_path: Path) -> No
     (bundled / "photo.JPG").write_bytes(b"jpeg")
     (local / "room.png").write_bytes(b"local override")
     (local / "青 空.webp").write_bytes(b"webp")
+    (local / "scene.glb").write_bytes(b"glb")
     (local / "notes.txt").write_text("ignored", encoding="utf-8")
     (local / ".hidden.png").write_bytes(b"hidden")
     (local / "nested").mkdir()
@@ -284,13 +285,16 @@ def test_background_catalog_merges_bundled_and_local_files(tmp_path: Path) -> No
         "girls-room/scene.gltf",
         "photo.JPG",
         "room.png",
+        "scene.glb",
         "青 空.webp",
     ]
     assert backgrounds[0]["kind"] == "model"
     assert backgrounds[0]["url"] == "/local-assets/backgrounds/girls-room/scene.gltf"
+    assert backgrounds[3]["kind"] == "model"
+    assert backgrounds[3]["url"] == "/local-assets/backgrounds/scene.glb"
     assert backgrounds[2]["kind"] == "image"
     assert backgrounds[2]["url"] == "/local-assets/backgrounds/room.png"
-    assert backgrounds[3]["url"] == "/local-assets/backgrounds/%E9%9D%92%20%E7%A9%BA.webp"
+    assert backgrounds[4]["url"] == "/local-assets/backgrounds/%E9%9D%92%20%E7%A9%BA.webp"
 
 
 def test_background_room_accepts_position_and_scale() -> None:
@@ -349,7 +353,12 @@ def test_background_model_path_stays_one_directory_deep() -> None:
         "background": {"file": "girls-room/scene.gltf", "fit": "cover"},
     })
     assert loaded.background.file == "girls-room/scene.gltf"
-    for rejected in ("../scene.gltf", "room/scene/model.gltf", "room/notes.txt", "scene.gltf"):
+    loaded = UiSettings.model_validate({
+        **_settings().model_dump(mode="json"),
+        "background": {"file": "scene.glb", "fit": "cover"},
+    })
+    assert loaded.background.file == "scene.glb"
+    for rejected in ("../scene.gltf", "room/scene/model.gltf", "room/notes.txt", "scene/notes.txt"):
         with pytest.raises(ValidationError):
             UiSettings.model_validate({
                 **_settings().model_dump(mode="json"),

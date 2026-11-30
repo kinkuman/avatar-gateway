@@ -87,16 +87,17 @@ class UiBackgroundSettings(BaseModel):
     @field_validator("file")
     @classmethod
     def validate_file(cls, value: str | None) -> str | None:
-        """静的公開範囲を背景ディレクトリ内の画像、または一階層下のglTFに限定します。"""
+        """静的公開範囲を背景ディレクトリ直下、または一階層下のglTFに限定します。"""
         if value is None:
             return None
         if not value or len(value) > 255 or "\\" in value or value.startswith("/") or ".." in value.split("/"):
             raise ValueError("background file must stay inside the backgrounds directory")
         parts = value.split("/")
         if len(parts) == 1:
-            if Path(value).suffix.lower() not in BACKGROUND_FILE_SUFFIXES:
-                raise ValueError("background file must be PNG, JPEG, or WebP")
-            return value
+            suffix = Path(value).suffix.lower()
+            if suffix in BACKGROUND_FILE_SUFFIXES or suffix in BACKGROUND_MODEL_SUFFIXES:
+                return value
+            raise ValueError("background file must be an image, glTF, or GLB")
         if len(parts) != 2 or not parts[0] or not parts[1]:
             raise ValueError("background model must be one directory and a glTF file")
         if Path(parts[1]).suffix.lower() not in BACKGROUND_MODEL_SUFFIXES:
@@ -238,7 +239,7 @@ def _background_entry(relative_file: str, url_prefix: str) -> dict[str, str]:
 
 
 def _background_files(directory: Path, url_prefix: str) -> dict[str, dict[str, str]]:
-    """一つの資産ディレクトリを検査し、画像と直下のglTF部屋を公開情報へ変換します。"""
+    """一つの資産ディレクトリを検査し、画像、直下のGLB、一階層下のglTF部屋を公開情報へ変換します。"""
     try:
         if not directory.is_dir():
             return {}
@@ -246,7 +247,7 @@ def _background_files(directory: Path, url_prefix: str) -> dict[str, dict[str, s
         for path in directory.iterdir():
             if path.name.startswith("."):
                 continue
-            if path.is_file() and path.suffix.lower() in BACKGROUND_FILE_SUFFIXES:
+            if path.is_file() and path.suffix.lower() in BACKGROUND_SUFFIXES:
                 entries[path.name] = _background_entry(path.name, url_prefix)
                 continue
             if not path.is_dir():

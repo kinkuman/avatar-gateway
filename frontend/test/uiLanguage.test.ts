@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   fallbackUiSettings,
   mergeUiSettings,
+  readBackgroundAssets,
   readUiSettings,
   readUiSettingsOverrides,
   saveUiSettingsOverrides,
@@ -51,6 +52,30 @@ test('旧い背景設定は原点と等倍で補い、範囲外の部屋配置�
     },
   }))
   assert.deepEqual(readUiSettingsOverrides(storage), {})
+})
+
+test('背景フォルダ直下のGLBを含む一覧を捨てず、親ディレクトリへ出る指定は拒否する', () => {
+  const loaded = readBackgroundAssets({
+    data: [
+      {
+        file: 'scene.glb',
+        url: '/local-assets/backgrounds/scene.glb',
+        kind: 'model',
+      },
+      {
+        file: 'room.png',
+        url: '/assets/backgrounds/room.png',
+        kind: 'image',
+      },
+    ],
+  })
+  assert.deepEqual(loaded, [
+    { file: 'scene.glb', url: '/local-assets/backgrounds/scene.glb', kind: 'model' },
+    { file: 'room.png', url: '/assets/backgrounds/room.png', kind: 'image' },
+  ])
+  assert.equal(readBackgroundAssets({
+    data: [{ file: '../scene.glb', url: '/local-assets/backgrounds/scene.glb', kind: 'model' }],
+  }), null)
 })
 
 test('旧設定は日本語へ戻し、不正な言語コードはブラウザ差分へ取り込まない', () => {

@@ -61,7 +61,7 @@ export function readLanguage(value: unknown): string | undefined {
 const backgroundImageSuffixes = ['.jpg', '.jpeg', '.png', '.webp']
 const backgroundModelSuffixes = ['.gltf', '.glb']
 
-/** 設定値を、直下の画像か一階層下のglTF部屋だけに限定します。 */
+/** 設定値を、直下の画像かGLB、または一階層下のglTF部屋だけに限定します。 */
 function readBackgroundFile(value: unknown): string | null | undefined {
   if (value === null) return null
   if (typeof value !== 'string' || value.length === 0 || value.length > 255 || value.includes('\\')) {
@@ -70,7 +70,7 @@ function readBackgroundFile(value: unknown): string | null | undefined {
   const parts = value.split('/')
   const suffix = parts[parts.length - 1].toLowerCase()
   const allowed = parts.length === 1
-    ? backgroundImageSuffixes
+    ? [...backgroundImageSuffixes, ...backgroundModelSuffixes]
     : parts.length === 2 && parts[0] && parts[1] && !parts.includes('..')
       ? backgroundModelSuffixes
       : null
