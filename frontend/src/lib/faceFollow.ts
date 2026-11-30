@@ -36,6 +36,11 @@ const PARALLAX_REFERENCE_HEIGHT_RATIO = 0.42
 const PARALLAX_DEPTH_LIMIT = 0.65
 /** 画面の高さに対する、目から垂直なガラスまでの基準距離です。 */
 export const GLASS_DISTANCE_RATIO = 0.9
+/**
+ * 検出ノイズを落とすローパスの速さです。
+ * 60fps では1フレームあたり約0.1進み、検出値へ一気に飛びません。
+ */
+export const PARALLAX_SMOOTHING = 6
 /** 基準より顔が大きいとき、目をガラスへ寄せる強さです。 */
 const GLASS_EYE_DEPTH_SPAN = 0.45
 /** 見失ってから正面へ戻し始めるまでの待ち時間です。短い途切れでは頭を動かしません。 */
@@ -220,6 +225,17 @@ export function glassCameraShift(
 
 function approach(current: number, target: number, rate: number, delta: number): number {
   const blend = 1 - Math.exp(-rate * delta)
+  return current + (target - current) * blend
+}
+
+/**
+ * 検出値へ一気に飛ばず、現在値を目標へ少しずつ寄せます。
+ * 60fps で blend は約0.1です。delta が欠けたフレームは進めません。
+ */
+export function smoothParallax(current: number, target: number, delta: number): number {
+  if (!Number.isFinite(current)) return Number.isFinite(target) ? target : 0
+  if (!Number.isFinite(target) || !Number.isFinite(delta) || delta <= 0) return current
+  const blend = 1 - Math.exp(-PARALLAX_SMOOTHING * Math.min(delta, 0.05))
   return current + (target - current) * blend
 }
 

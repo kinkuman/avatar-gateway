@@ -9,7 +9,7 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
 
 import { defaultAvatarCamera, defaultAvatarMotion } from '../config/avatar'
 import type { FaceFollowAngles } from '../lib/faceFollow'
-import { eyeFromFace, glassCameraShift } from '../lib/faceFollow'
+import { eyeFromFace, glassCameraShift, smoothParallax } from '../lib/faceFollow'
 import type {
   AvatarExpression,
   AvatarState,
@@ -594,15 +594,14 @@ export default function VrmStage({
       const face = parallaxEnabledRef.current ? faceFollowRef.current : null
       if (face) {
         const eye = eyeFromFace(face)
-        parallaxX = eye.x
-        parallaxY = eye.y
-        parallaxDistance = eye.distance
+        parallaxX = smoothParallax(parallaxX, eye.x, delta)
+        parallaxY = smoothParallax(parallaxY, eye.y, delta)
+        parallaxDistance = smoothParallax(parallaxDistance, eye.distance, delta)
         parallaxHasFace = true
       } else if (!parallaxEnabledRef.current) {
-        const blend = 1 - Math.exp(-6 * delta)
-        parallaxX += (0 - parallaxX) * blend
-        parallaxY += (0 - parallaxY) * blend
-        parallaxDistance += (0.9 - parallaxDistance) * blend
+        parallaxX = smoothParallax(parallaxX, 0, delta)
+        parallaxY = smoothParallax(parallaxY, 0, delta)
+        parallaxDistance = smoothParallax(parallaxDistance, 0.9, delta)
         if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005) parallaxHasFace = false
       }
       controls.enableZoom = !parallaxEnabledRef.current

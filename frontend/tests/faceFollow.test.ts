@@ -9,6 +9,7 @@ import {
   glassCameraShift,
   largestFaceBox,
   projectThroughGlass,
+  smoothParallax,
   stepFaceFollow,
 } from '../src/lib/faceFollow.ts'
 import { readGazeSettings, writeGazeSettings } from '../src/lib/gazeFace.ts'
@@ -149,5 +150,14 @@ stepFaceFollow(pose, side, 1 / 60)
 assert.equal(pose.lostFor, 0)
 assert.ok(Math.abs(pose.headYaw - heldYaw) < 0.05)
 assert.ok(Math.abs(pose.headYaw) > 10)
+
+const frame = 1 / 60
+const oneStep = smoothParallax(0, 1, frame)
+assert.ok(oneStep > 0.09 && oneStep < 0.11)
+let noisy = 0
+for (let step = 0; step < 30; step += 1) noisy = smoothParallax(noisy, step % 2 === 0 ? 1 : 0, frame)
+assert.ok(noisy > 0.35 && noisy < 0.65)
+assert.equal(smoothParallax(0.4, 1, 0), 0.4)
+assert.equal(smoothParallax(0.4, Number.NaN, frame), 0.4)
 
 console.log('face follow ok')
