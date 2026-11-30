@@ -859,9 +859,11 @@ export default function App() {
     && uiSettings.show_motion_controls
     && activeVrmUrl !== null
   )
-  const selectedBackgroundUrl = backgroundAssets.find(
+  const selectedBackground = backgroundAssets.find(
     (background) => background.file === uiSettings.background.file,
-  )?.url ?? null
+  ) ?? null
+  const selectedBackgroundUrl = selectedBackground?.url ?? null
+  const selectedBackgroundKind = selectedBackground?.kind ?? null
 
   useEffect(() => {
     if (!localMotionPreviewEnabled) setLocalMotionError('')
@@ -889,6 +891,23 @@ export default function App() {
     })
     setSettingsMessage('')
     setSettingsError('')
+  }
+
+  /** スライダーの移動中は画面だけを更新し、ブラウザへの書き込みは指を離すまで待ちます。 */
+  const previewUiSettings = (changes: UiSettingsOverrides) => {
+    setUiSettings((current) => ({ ...current, ...changes }))
+    setUiOverrides((current) => {
+      const next = { ...current, ...changes }
+      uiOverridesRef.current = next
+      return next
+    })
+    setSettingsMessage('')
+    setSettingsError('')
+  }
+
+  /** スライダーを離したときだけ、移動中に溜めた差分をブラウザへ保存します。 */
+  const commitUiSettings = () => {
+    saveUiSettingsOverrides(localStorage, uiOverridesRef.current)
   }
 
   /** ブラウザ差分だけを消し、共有設定ファイルの現在値へ戻します。 */
@@ -2203,7 +2222,11 @@ export default function App() {
           cameraSettings={uiSettings.camera}
           framingMode={displayMode}
           backgroundUrl={selectedBackgroundUrl}
+          backgroundKind={selectedBackgroundKind}
           backgroundFit={uiSettings.background.fit}
+          backgroundPosition={uiSettings.background.position}
+          backgroundYaw={uiSettings.background.yaw}
+          backgroundScale={uiSettings.background.scale}
           castOffEnabled={uiSettings.cast_off_enabled}
           touchInteraction={uiSettings.touch_interaction}
           touchBlocked={isBusy}
@@ -2400,6 +2423,8 @@ export default function App() {
                     backgroundsLoading={backgroundsLoading}
                     backgroundsError={backgroundsError}
                     onChange={changeUiSettings}
+                    onPreview={previewUiSettings}
+                    onCommit={commitUiSettings}
                     onReloadBackgrounds={() => void loadBackgrounds()}
                     onResetBrowser={resetBrowserUiSettings}
                     onSaveDefaults={() => void saveServerUiDefaults()}

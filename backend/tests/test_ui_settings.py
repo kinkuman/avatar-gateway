@@ -269,12 +269,92 @@ def test_background_catalog_merges_bundled_and_local_files(tmp_path: Path) -> No
     (local / ".hidden.png").write_bytes(b"hidden")
     (local / "nested").mkdir()
     (local / "nested" / "inside.png").write_bytes(b"nested")
+    room = local / "girls-room"
+    room.mkdir()
+    (room / "scene.gltf").write_bytes(b"gltf")
+    (room / "scene.bin").write_bytes(b"bin")
+    (room / "license.txt").write_text("credit", encoding="utf-8")
+    (local / "too-many").mkdir()
+    (local / "too-many" / "a.gltf").write_bytes(b"a")
+    (local / "too-many" / "b.glb").write_bytes(b"b")
 
     backgrounds = list_backgrounds(bundled, local)
 
-    assert [item["file"] for item in backgrounds] == ["photo.JPG", "room.png", "青 空.webp"]
-    assert backgrounds[1]["url"] == "/local-assets/backgrounds/room.png"
-    assert backgrounds[2]["url"] == "/local-assets/backgrounds/%E9%9D%92%20%E7%A9%BA.webp"
+    assert [item["file"] for item in backgrounds] == [
+        "girls-room/scene.gltf",
+        "photo.JPG",
+        "room.png",
+        "青 空.webp",
+    ]
+    assert backgrounds[0]["kind"] == "model"
+    assert backgrounds[0]["url"] == "/local-assets/backgrounds/girls-room/scene.gltf"
+    assert backgrounds[2]["kind"] == "image"
+    assert backgrounds[2]["url"] == "/local-assets/backgrounds/room.png"
+    assert backgrounds[3]["url"] == "/local-assets/backgrounds/%E9%9D%92%20%E7%A9%BA.webp"
+
+
+def test_background_room_accepts_position_and_scale() -> None:
+    """部屋の位置と倍率を有限値で保存し、範囲外や未知項目は拒否します。"""
+    loaded = UiSettings.model_validate({
+        **_settings().model_dump(mode="json"),
+        "background": {
+            "file": "girls-room/scene.gltf",
+            "fit": "cover",
+            "position": {"x": 0.2, "y": 0, "z": -1},
+            "scale": 0.4,
+        },
+    })
+    assert loaded.background.position.x == 0.2
+    assert loaded.background.scale == 0.4
+    assert loaded.background.yaw == 0
+    loaded = UiSettings.model_validate({
+        **_settings().model_dump(mode="json"),
+        "background": {
+            "file": "girls-room/scene.gltf",
+            "fit": "cover",
+            "position": {"x": 0, "y": 0, "z": 0},
+            "scale": 1,
+            "yaw": 1.5,
+        },
+    })
+    assert loaded.background.yaw == 1.5
+    with pytest.raises(ValidationError):
+        UiSettings.model_validate({
+            **_settings().model_dump(mode="json"),
+            "background": {
+                "file": None,
+                "fit": "cover",
+                "position": {"x": 0, "y": 0, "z": 0},
+                "scale": 1,
+                "yaw": 4,
+            },
+        })
+    for rejected in ({"x": 99, "y": 0, "z": 0}, {"x": 0, "y": 0}):
+        with pytest.raises(ValidationError):
+            UiSettings.model_validate({
+                **_settings().model_dump(mode="json"),
+                "background": {"file": None, "fit": "cover", "position": rejected, "scale": 1},
+            })
+    with pytest.raises(ValidationError):
+        UiSettings.model_validate({
+            **_settings().model_dump(mode="json"),
+            "background": {"file": None, "fit": "cover", "position": {"x": 0, "y": 0, "z": 0}, "scale": 0},
+        })
+
+
+def test_background_model_path_stays_one_directory_deep() -> None:
+    """部屋は一階層下のglTFだけを許し、画像の外や親ディレクトリへ出る指定を拒否します。"""
+    loaded = UiSettings.model_validate({
+        **_settings().model_dump(mode="json"),
+        "background": {"file": "girls-room/scene.gltf", "fit": "cover"},
+    })
+    assert loaded.background.file == "girls-room/scene.gltf"
+    for rejected in ("../scene.gltf", "room/scene/model.gltf", "room/notes.txt", "scene.gltf"):
+        with pytest.raises(ValidationError):
+            UiSettings.model_validate({
+                **_settings().model_dump(mode="json"),
+                "background": {"file": rejected, "fit": "cover"},
+            })
 
 
 @pytest.mark.asyncio

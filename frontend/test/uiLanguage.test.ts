@@ -33,6 +33,26 @@ test('ブラウザ選択を優先し、差分をリセットするとサーバ�
   assert.equal(mergeUiSettings(defaults, readUiSettingsOverrides(storage)).language, 'en')
 })
 
+test('旧い背景設定は原点と等倍で補い、範囲外の部屋配置は差分へ取り込まない', () => {
+  const legacy: Record<string, unknown> = {
+    ...fallbackUiSettings,
+    background: { file: 'girls-room/scene.gltf', fit: 'cover' },
+  }
+  const read = readUiSettings(legacy)
+  assert.deepEqual(read?.background.position, { x: 0, y: 0, z: 0 })
+  assert.equal(read?.background.scale, 1)
+  const storage = memoryStorage()
+  storage.setItem(UI_SETTINGS_STORAGE_KEY, JSON.stringify({
+    background: {
+      file: 'girls-room/scene.gltf',
+      fit: 'cover',
+      position: { x: 9, y: 0, z: 0 },
+      scale: 0.4,
+    },
+  }))
+  assert.deepEqual(readUiSettingsOverrides(storage), {})
+})
+
 test('旧設定は日本語へ戻し、不正な言語コードはブラウザ差分へ取り込まない', () => {
   const legacy: Record<string, unknown> = { ...fallbackUiSettings }
   delete legacy.language

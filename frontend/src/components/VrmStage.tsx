@@ -17,6 +17,8 @@ import type {
   MotionPlayback,
   DisplayMode,
   UiBackgroundFit,
+  UiVector3,
+  BackgroundKind,
   UiCameraSettings,
   UiTouchHitboxProfile,
   UiTouchInteractionSettings,
@@ -28,6 +30,7 @@ import { CastOffController } from '../vrm/CastOffController'
 import { logCastOffVrmStructure } from '../vrm/CastOffDiagnostics'
 import { VrmRuntime } from '../vrm/VrmRuntime'
 import { VrmTouchController } from '../vrm/VrmTouchController'
+import { placeBackgroundRoom } from '../vrm/backgroundRoom'
 import { VrmaPlayer } from '../vrm/VrmaPlayer'
 
 interface Props {
@@ -42,7 +45,11 @@ interface Props {
   cameraSettings: UiCameraSettings | null
   framingMode: DisplayMode
   backgroundUrl: string | null
+  backgroundKind: BackgroundKind | null
   backgroundFit: UiBackgroundFit
+  backgroundPosition: UiVector3
+  backgroundYaw: number
+  backgroundScale: number
   castOffEnabled: boolean
   touchInteraction: UiTouchInteractionSettings
   touchBlocked: boolean
@@ -121,7 +128,11 @@ export default function VrmStage({
   cameraSettings,
   framingMode,
   backgroundUrl,
+  backgroundKind,
   backgroundFit,
+  backgroundPosition,
+  backgroundYaw,
+  backgroundScale,
   castOffEnabled,
   touchInteraction,
   touchBlocked,
@@ -181,6 +192,10 @@ export default function VrmStage({
   const applyCameraRef = useRef<(value: UiCameraSettings | null) => void>(() => undefined)
   const fitCameraRef = useRef<() => void>(() => undefined)
   const selectColliderRef = useRef<(id: VrmTouchColliderId | null) => void>(() => undefined)
+  const backgroundModelUrlRef = useRef<(url: string | null) => void>(() => undefined)
+  const backgroundPlaceRef = useRef<() => void>(() => undefined)
+  const backgroundDragRef = useRef({ position: backgroundPosition, yaw: backgroundYaw, scale: backgroundScale })
+  backgroundDragRef.current = { position: backgroundPosition, yaw: backgroundYaw, scale: backgroundScale }
 
   /** 保存座標やドラッグ先を表示領域へ収め、ウインドウ全体を操作不能な場所へ出しません。 */
   const clampHitboxEditorPosition = (position: HitboxEditorPosition): HitboxEditorPosition => {
@@ -489,7 +504,7 @@ export default function VrmStage({
 
     const scene = new THREE.Scene()
     // 顔へ寄ったときに目や肌が手前クリップで欠けないよう、接写用のnear値を使います。
-    const camera = new THREE.PerspectiveCamera(defaultAvatarCamera.fovDegrees, 1, 0.01, 20)
+    const camera = new THREE.PerspectiveCamera(defaultAvatarCamera.fovDegrees, 1, 0.01, 40)
     camera.position.set(0, 1.35, 2.6)
     // 壁紙をThree.jsの照明・カメラから分離し、CSSのcover/containで安定表示します。
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
@@ -702,10 +717,76 @@ export default function VrmStage({
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.8)
     keyLight.position.set(1, 1, 1).normalize()
     scene.add(keyLight)
+    const backgroundRoot = new THREE.Group()
+    scene.add(backgroundRoot)
 
     let frame = 0
     let disposed = false
     const clock = new THREE.Clock()
+    let backgroundModel: THREE.Group | null = null
+    let backgroundModelUrl: string | null = null
+    let backgroundRequest = 0
+    let backgroundBaseScale = 1
+    let backgroundBaseYaw = 0
+    const backgroundBasePosition = new THREE.Vector3()
+
+    /** 床合わせ済みの部屋へ、スライダーの位置、回転、倍率だけを毎フレーム掛けます。 */
+    const applyBackgroundDrag = () => {
+      if (!backgroundModel) return
+      const drag = backgroundDragRef.current
+      backgroundModel.rotation.y = backgroundBaseYaw + drag.yaw
+      backgroundModel.scale.setScalar(backgroundBaseScale * drag.scale)
+      backgroundModel.position.set(
+        backgroundBasePosition.x + drag.position.x,
+        backgroundBasePosition.y + drag.position.y,
+        backgroundBasePosition.z + drag.position.z,
+      )
+    }
+
+    /** 読み込み時と回転の変化だけ床を測り直し、位置と倍率は毎フレームで足します。 */
+    const placeLoadedBackground = () => {
+      if (!backgroundModel) return
+      placeBackgroundRoom(backgroundModel, { x: 0, y: 0, z: 0 }, 1, backgroundDragRef.current.yaw)
+      backgroundBaseScale = backgroundModel.scale.x
+      backgroundBaseYaw = backgroundModel.rotation.y - backgroundDragRef.current.yaw
+      backgroundBasePosition.copy(backgroundModel.position)
+      applyBackgroundDrag()
+    }
+    backgroundPlaceRef.current = placeLoadedBackground
+
+    /** 画像背景とは別に、同じ照明の中へglTFの部屋を一度だけ置きます。 */
+    const showBackgroundModel = (url: string | null) => {
+      if (url && url === backgroundModelUrl && backgroundModel) {
+        placeLoadedBackground()
+        return
+      }
+      const request = ++backgroundRequest
+      backgroundModelUrl = url
+      backgroundModel?.removeFromParent()
+      if (backgroundModel) {
+        backgroundModel.traverse((object) => {
+          const mesh = object as THREE.Mesh
+          mesh.geometry?.dispose()
+          const materials = mesh.material
+          const list = Array.isArray(materials) ? materials : materials ? [materials] : []
+          for (const material of list) {
+            const textured = material as THREE.MeshStandardMaterial
+            textured.map?.dispose()
+            material.dispose()
+          }
+        })
+      }
+      backgroundModel = null
+      if (!url) return
+      new GLTFLoader().load(url, (gltf) => {
+        if (disposed || request !== backgroundRequest) return
+        backgroundRoot.add(gltf.scene)
+        backgroundModel = gltf.scene
+        placeLoadedBackground()
+      })
+    }
+    showBackgroundModel(backgroundKind === 'model' ? backgroundUrl : null)
+    backgroundModelUrlRef.current = showBackgroundModel
 
     // URLが空になった場合も、以前のモデルで表示した進捗やエラーを残さないよう初期化します。
     setLoadProgress(vrmUrl ? 0 : null)
@@ -840,6 +921,7 @@ export default function VrmStage({
       }
       castOffControllerRef.current?.update(delta)
       controls.update()
+      applyBackgroundDrag()
       renderer.render(scene, camera)
     }
     animate()
@@ -888,6 +970,10 @@ export default function VrmStage({
     }
   }, [vrmUrl, vrmModelKey, castOffEnabled])
 
+  useEffect(() => {
+    backgroundModelUrlRef.current(backgroundKind === 'model' ? backgroundUrl : null)
+  }, [backgroundKind, backgroundUrl])
+
   return (
     <div
       className={`vrm-stage${effectiveTouchMode ? ' touch-active' : ''}${touchInteraction.edit_hitboxes ? ' hitbox-editing' : ''}${localMotionDragActive ? ' motion-drop-active' : ''}`}
@@ -901,7 +987,7 @@ export default function VrmStage({
         className="vrm-background"
         aria-hidden="true"
         style={{
-          backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : undefined,
+          backgroundImage: backgroundKind === 'image' && backgroundUrl ? `url("${backgroundUrl}")` : undefined,
           backgroundSize: backgroundFit,
         }}
       />
