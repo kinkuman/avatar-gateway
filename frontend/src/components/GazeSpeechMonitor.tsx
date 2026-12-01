@@ -11,10 +11,11 @@ import {
   gammaExponentForLuma,
 } from '../lib/detectEase'
 import {
-  chooseFollowBox,
   faceFollowAngles,
+  largestFaceBox,
   type FaceFollowAngles,
 } from '../lib/faceFollow'
+import { boxFromNormalizedLandmarks } from '../lib/faceTrack'
 import {
   GAZE_DWELL_MS,
   GAZE_MATCH_DISTANCE,
@@ -58,6 +59,39 @@ interface Props {
 
 /** 顔モデルの読込を一回にまとめ、監視と登録で同じ検出器を使います。 */
 let faceApiPromise: Promise<typeof import('@vladmandic/face-api')> | null = null
+/** 位置専用です。判別の face-api とは別の検出器にします。 */
+let faceLandmarkerPromise: Promise<FaceLandmarkerLike> | null = null
+
+interface FaceLandmarkerLike {
+  detectForVideo: (
+    video: HTMLVideoElement,
+    timestamp: number,
+  ) => { faceLandmarks: { x: number, y: number }[][] }
+  close: () => void
+}
+
+const FACE_LANDMARKER_MODEL = '/face-models/face_landmarker.task'
+const FACE_LANDMARKER_WASM = '/face-models'
+
+function loadFaceLandmarker(): Promise<FaceLandmarkerLike> {
+  if (!faceLandmarkerPromise) {
+    faceLandmarkerPromise = import('@mediapipe/tasks-vision').then(async (vision) => {
+      const fileset = await vision.FilesetResolver.forVisionTasks(FACE_LANDMARKER_WASM)
+      return vision.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL, delegate: 'GPU' },
+        runningMode: 'VIDEO',
+        numFaces: 4,
+        minFaceDetectionConfidence: 0.5,
+        minFacePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      })
+    }).catch((cause) => {
+      faceLandmarkerPromise = null
+      throw cause
+    })
+  }
+  return faceLandmarkerPromise
+}
 
 function loadFaceApi(): Promise<typeof import('@vladmandic/face-api')> {
   if (!faceApiPromise) {
@@ -320,7 +354,7 @@ export default function GazeSpeechMonitor({
       if (enabledRef.current || enrolling) onStatusRef.current(t('gaze.status.cameraPreparing'))
       if (faceFollowRef.current) onFaceFollowStatusRef.current(t('gaze.status.cameraPreparing'))
       try {
-        await loadFaceApi()
+        await Promise.all([loadFaceApi(), faceFollowRef.current ? loadFaceLandmarker() : Promise.resolve()])
         if (cancelled) return
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -370,23 +404,6 @@ export default function GazeSpeechMonitor({
         if (!detectCanvasRef.current) detectCanvasRef.current = document.createElement('canvas')
         const faces = await locateFaces(faceapi, video, detectCanvasRef.current, detectEaseRef.current, true)
         if (stopped) return
-        if (faceFollowRef.current) {
-          const followed = enrollmentRef.current
-          const box = chooseFollowBox(faces.map((face) => ({
-            box: face.box,
-            distance: followed && face.descriptor
-              ? descriptorDistance(followed.descriptor, face.descriptor)
-              : null,
-          })), followed !== null, GAZE_MATCH_DISTANCE)
-          if (!box) {
-            onFaceAnglesRef.current(null)
-            onFaceFollowStatusRef.current(followed ? t('gaze.status.enrolledFaceMissing') : t('gaze.status.faceMissing'))
-          } else {
-            const angles = faceFollowAngles(box, video.videoWidth, video.videoHeight)
-            onFaceAnglesRef.current(angles)
-            onFaceFollowStatusRef.current(angles ? t('gaze.status.following') : t('gaze.status.positionUnavailable'))
-          }
-        }
         if (faces.length !== 1) {
           lookSinceRef.current = null
           armedRef.current = true
@@ -451,18 +468,22 @@ export default function GazeSpeechMonitor({
   }, [enabled, enrollment, ttsEnabled])
 
   useEffect(() => {
-    const gazeOwnsCamera = enabled && enrollment !== null && !enrolling && !blocked && ttsEnabled
-    if (!faceFollow || enrolling || gazeOwnsCamera) {
-      if (!faceFollow || enrolling) onFaceAnglesRef.current(null)
+    if (!faceFollow || enrolling) {
+      onFaceAnglesRef.current(null)
       if (!faceFollow) onFaceFollowStatusRef.current(t('gaze.status.stopped'))
       return
     }
     let stopped = false
+    let busy = false
 
-    const publish = (box: { x: number, y: number, width: number, height: number } | null, video: HTMLVideoElement) => {
+    const publish = (video: HTMLVideoElement, landmarks: { x: number, y: number }[][]) => {
+      const boxes = landmarks
+        .map((points) => boxFromNormalizedLandmarks(points, video.videoWidth, video.videoHeight))
+        .filter((box): box is NonNullable<typeof box> => box !== null)
+      const box = largestFaceBox(boxes)
       if (!box) {
         onFaceAnglesRef.current(null)
-        onFaceFollowStatusRef.current(enrollmentRef.current ? t('gaze.status.enrolledFaceMissing') : t('gaze.status.faceMissing'))
+        onFaceFollowStatusRef.current(t('gaze.status.faceMissing'))
         return
       }
       const angles = faceFollowAngles(box, video.videoWidth, video.videoHeight)
@@ -471,45 +492,33 @@ export default function GazeSpeechMonitor({
     }
 
     const tick = async () => {
-      if (stopped || detectBusyRef.current) return
+      if (stopped || busy) return
       const video = videoRef.current
       if (!video || video.readyState < HTMLMediaElement.HAVE_ENOUGH_DATA) return
-      detectBusyRef.current = true
+      busy = true
       try {
-        const faceapi = await loadFaceApi()
-        const currentEnrollment = enrollmentRef.current
-        if (!detectCanvasRef.current) detectCanvasRef.current = document.createElement('canvas')
-        const faces = await locateFaces(
-          faceapi,
-          video,
-          detectCanvasRef.current,
-          detectEaseRef.current,
-          currentEnrollment !== null,
-        )
+        const landmarker = await loadFaceLandmarker()
         if (stopped) return
-        publish(chooseFollowBox(faces.map((face) => ({
-          box: face.box,
-          distance: currentEnrollment && face.descriptor
-            ? descriptorDistance(currentEnrollment.descriptor, face.descriptor)
-            : null,
-        })), currentEnrollment !== null, GAZE_MATCH_DISTANCE), video)
+        const result = landmarker.detectForVideo(video, performance.now())
+        if (stopped) return
+        publish(video, result.faceLandmarks)
       } catch {
         if (!stopped) {
           onFaceAnglesRef.current(null)
           onFaceFollowStatusRef.current(t('gaze.status.positionUnavailable'))
         }
       } finally {
-        detectBusyRef.current = false
+        busy = false
       }
     }
 
-    const timer = window.setInterval(() => void tick(), 200)
+    const timer = window.setInterval(() => void tick(), 50)
     return () => {
       stopped = true
       window.clearInterval(timer)
       if (!faceFollowRef.current) onFaceAnglesRef.current(null)
     }
-  }, [blocked, enabled, enrolling, enrollment, faceFollow, ttsEnabled])
+  }, [enrolling, faceFollow])
 
   /** 今映っている顔を数枚重ね、登録時の向きを基準として保存します。 */
   const captureFace = async () => {

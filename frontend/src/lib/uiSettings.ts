@@ -26,7 +26,7 @@ export const fallbackUiSettings: UiSettings = {
   speech_volume: 1,
   approval_prompt: '承認をお願いします',
   camera: null,
-  background: { file: null, fit: 'cover' },
+  background: { file: null, fit: 'cover', position: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1 },
   touch_interaction: {
     extended_regions_enabled: false,
     enabled: true,
@@ -58,19 +58,23 @@ export function readLanguage(value: unknown): string | undefined {
     && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(value) ? value : undefined
 }
 
-const backgroundSuffixes = ['.jpg', '.jpeg', '.png', '.webp']
+const backgroundImageSuffixes = ['.jpg', '.jpeg', '.png', '.webp']
+const backgroundModelSuffixes = ['.gltf', '.glb']
 
-/** 設定値を背景ディレクトリ直下の対応画像名だけに限定します。 */
+/** 設定値を、直下の画像かGLB、または一階層下のglTF部屋だけに限定します。 */
 function readBackgroundFile(value: unknown): string | null | undefined {
   if (value === null) return null
-  if (
-    typeof value !== 'string'
-    || value.length === 0
-    || value.length > 255
-    || value.includes('/')
-    || value.includes('\\')
-    || !backgroundSuffixes.some((suffix) => value.toLowerCase().endsWith(suffix))
-  ) return undefined
+  if (typeof value !== 'string' || value.length === 0 || value.length > 255 || value.includes('\\')) {
+    return undefined
+  }
+  const parts = value.split('/')
+  const suffix = parts[parts.length - 1].toLowerCase()
+  const allowed = parts.length === 1
+    ? [...backgroundImageSuffixes, ...backgroundModelSuffixes]
+    : parts.length === 2 && parts[0] && parts[1] && !parts.includes('..')
+      ? backgroundModelSuffixes
+      : null
+  if (!allowed || !allowed.some((item) => suffix.endsWith(item))) return undefined
   return value
 }
 
@@ -79,8 +83,34 @@ function readBackground(value: unknown): UiBackgroundSettings | undefined {
   if (!value || typeof value !== 'object') return undefined
   const item = value as Record<string, unknown>
   const file = readBackgroundFile(item.file)
-  if (file === undefined || (item.fit !== 'cover' && item.fit !== 'contain')) return undefined
-  return { file, fit: item.fit }
+  const position = item.position === undefined
+    ? { x: 0, y: 0, z: 0 }
+    : readBoundedVector(item.position, -5, 5)
+  const scale = item.scale === undefined ? 1 : item.scale
+  const yaw = item.yaw === undefined ? 0 : item.yaw
+  if (
+    file === undefined
+    || (item.fit !== 'cover' && item.fit !== 'contain')
+    || !position
+    || typeof yaw !== 'number'
+    || !Number.isFinite(yaw)
+    || yaw < -Math.PI
+    || yaw > Math.PI
+    || typeof scale !== 'number'
+    || !Number.isFinite(scale)
+    || scale <= 0
+    || scale > 5
+  ) return undefined
+  return { file, fit: item.fit, position, yaw, scale }
+}
+
+function readBoundedVector(value: unknown, minimum: number, maximum: number): UiVector3 | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as Record<string, unknown>
+  if ([item.x, item.y, item.z].some((axis) => (
+    typeof axis !== 'number' || !Number.isFinite(axis) || axis < minimum || axis > maximum
+  ))) return null
+  return { x: item.x as number, y: item.y as number, z: item.z as number }
 }
 
 const touchRegionNames = ['head', 'ear', 'tail', 'chest', 'hips', 'groin', 'thigh', 'hand', 'foot'] as const
@@ -369,15 +399,18 @@ export function readBackgroundAssets(value: unknown): BackgroundAsset[] | null {
     if (!raw || typeof raw !== 'object') return null
     const item = raw as Record<string, unknown>
     const file = readBackgroundFile(item.file)
+    const kind = item.kind === 'model' ? 'model' : item.kind === 'image' ? 'image' : null
     if (
       typeof file !== 'string'
       || typeof item.url !== 'string'
+      || kind === null
+      || (kind === 'model') !== backgroundModelSuffixes.some((suffix) => file.toLowerCase().endsWith(suffix))
       || !(
         item.url.startsWith('/assets/backgrounds/')
         || item.url.startsWith('/local-assets/backgrounds/')
       )
     ) return null
-    assets.push({ file, url: item.url })
+    assets.push({ file, url: item.url, kind })
   }
   return assets
 }

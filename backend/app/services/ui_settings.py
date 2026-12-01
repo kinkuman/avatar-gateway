@@ -3,18 +3,21 @@
 from .messages import UiMessageError, message_ref
 
 import json
+import math
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 
 from .locales import LANGUAGE_PATTERN
 
 
 BACKGROUND_FILE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+BACKGROUND_MODEL_SUFFIXES = frozenset({".gltf", ".glb"})
+BACKGROUND_SUFFIXES = BACKGROUND_FILE_SUFFIXES | BACKGROUND_MODEL_SUFFIXES
 
 
 class UiSettingsError(UiMessageError):
@@ -51,24 +54,54 @@ class UiCameraSettings(BaseModel):
         return self
 
 
+class UiBackgroundPosition(BaseModel):
+    """部屋を画面の外へ飛ばさない範囲で、足元からの移動量を保持します。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    x: float = Field(ge=-5, le=5)
+    y: float = Field(ge=-5, le=5)
+    z: float = Field(ge=-5, le=5)
+
+
+def _read_background_position(value: object) -> UiBackgroundPosition:
+    """位置の省略は原点とし、一部だけの座標は不完全な移動として拒否します。"""
+    if value is None:
+        return UiBackgroundPosition(x=0, y=0, z=0)
+    return UiBackgroundPosition.model_validate(value)
+
+
 class UiBackgroundSettings(BaseModel):
-    """ローカル壁紙の選択と、画面へ収める方法だけを公開設定として保持します。"""
+    """壁紙画像か、背景ディレクトリ内のglTF部屋を公開設定として保持します。"""
 
     model_config = ConfigDict(extra="forbid")
 
     file: str | None = None
     fit: Literal["cover", "contain"] = "cover"
+    position: Annotated[UiBackgroundPosition, BeforeValidator(_read_background_position)] = Field(
+        default_factory=lambda: UiBackgroundPosition(x=0, y=0, z=0)
+    )
+    scale: float = Field(default=1, gt=0, le=5)
+    yaw: float = Field(default=0, ge=-math.pi, le=math.pi)
 
     @field_validator("file")
     @classmethod
     def validate_file(cls, value: str | None) -> str | None:
-        """静的公開範囲を背景ディレクトリ直下の対応画像だけに限定します。"""
+        """静的公開範囲を背景ディレクトリ直下、または一階層下のglTFに限定します。"""
         if value is None:
             return None
-        if not value or len(value) > 255 or "/" in value or "\\" in value:
-            raise ValueError("background file must be a filename")
-        if Path(value).suffix.lower() not in BACKGROUND_FILE_SUFFIXES:
-            raise ValueError("background file must be PNG, JPEG, or WebP")
+        if not value or len(value) > 255 or "\\" in value or value.startswith("/") or ".." in value.split("/"):
+            raise ValueError("background file must stay inside the backgrounds directory")
+        parts = value.split("/")
+        if len(parts) == 1:
+            suffix = Path(value).suffix.lower()
+            if suffix in BACKGROUND_FILE_SUFFIXES or suffix in BACKGROUND_MODEL_SUFFIXES:
+                return value
+            raise ValueError("background file must be an image, glTF, or GLB")
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise ValueError("background model must be one directory and a glTF file")
+        if Path(parts[1]).suffix.lower() not in BACKGROUND_MODEL_SUFFIXES:
+            raise ValueError("background model must be glTF or GLB")
         return value
 
 
@@ -198,24 +231,41 @@ class UiSettings(BaseModel):
         return _normalize_approval_prompt(value)
 
 
+def _background_entry(relative_file: str, url_prefix: str) -> dict[str, str]:
+    """ファイル名と公開URLを、画像か3D部屋かが分かる一つの選択肢にします。"""
+    kind = "model" if Path(relative_file).suffix.lower() in BACKGROUND_MODEL_SUFFIXES else "image"
+    quoted = "/".join(quote(part, safe="") for part in relative_file.split("/"))
+    return {"file": relative_file, "url": f"{url_prefix}/{quoted}", "kind": kind}
+
+
 def _background_files(directory: Path, url_prefix: str) -> dict[str, dict[str, str]]:
-    """一つの資産ディレクトリを検査し、ファイル名をキーにした公開情報へ変換します。"""
+    """一つの資産ディレクトリを検査し、画像、直下のGLB、一階層下のglTF部屋を公開情報へ変換します。"""
     try:
         if not directory.is_dir():
             return {}
-        files = (
-            path for path in directory.iterdir()
-            if path.is_file()
-            and not path.name.startswith(".")
-            and path.suffix.lower() in BACKGROUND_FILE_SUFFIXES
-        )
+        entries: dict[str, dict[str, str]] = {}
+        for path in directory.iterdir():
+            if path.name.startswith("."):
+                continue
+            if path.is_file() and path.suffix.lower() in BACKGROUND_SUFFIXES:
+                entries[path.name] = _background_entry(path.name, url_prefix)
+                continue
+            if not path.is_dir():
+                continue
+            models = [
+                child for child in path.iterdir()
+                if child.is_file()
+                and not child.name.startswith(".")
+                and child.suffix.lower() in BACKGROUND_MODEL_SUFFIXES
+            ]
+            if len(models) != 1:
+                continue
+            relative = f"{path.name}/{models[0].name}"
+            entries[relative] = _background_entry(relative, url_prefix)
     except OSError as exc:
         # 壁紙一覧の読み込み失敗を通知します
         raise UiSettingsError(message_key='gateway.settings.backgroundsReadFailed', message_params={'detail': message_ref(exc.message_key, exc.message_params) if isinstance(exc, UiMessageError) and exc.message_key else str(exc)}) from exc
-    return {
-        path.name: {"file": path.name, "url": f"{url_prefix}/{quote(path.name, safe='')}"}
-        for path in files
-    }
+    return entries
 
 
 def list_backgrounds(bundled_directory: Path, local_directory: Path) -> list[dict[str, str]]:
