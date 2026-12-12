@@ -102,7 +102,8 @@ export function applyDanceDelta(
   const target = base.clone()
   const local = new THREE.Quaternion().setFromEuler(new THREE.Euler(-side * x, y, -side * z, 'ZYX'))
   target.premultiply(local)
-  node.quaternion.copy(base)
+  // 合成元はノード現在値＝ランタイムが毎フレーム書き直した待機姿勢(Base Pose込み)。
+  // Rest(T字)を合成元にするとフェード中にT字ポーズを通過・滞留していた。
   if (weight >= 0.999) {
     node.quaternion.copy(target)
   } else {
