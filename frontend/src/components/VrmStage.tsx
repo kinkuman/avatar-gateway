@@ -515,7 +515,11 @@ export default function VrmStage({
       if (audio) {
         audio.pause()
         audio.onended = null
+        audio.src = ''
       }
+      // 旧音源要素を破棄しないと、次再生でsrc未更新の旧Audioが再利用され旧曲が鳴る。
+      danceAudioRef.current = null
+      if (runtime) runtime.setDanceAudio(null)
       danceTrackRef.current = { trackId, audioUrl, timeline, title: file.name }
       setDanceTrack(danceTrackRef.current)
       setDancePlaying(false)
