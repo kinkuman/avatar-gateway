@@ -291,7 +291,8 @@ export class VrmRuntime {
   /** 前処理済みタイムラインを保持し、ダンス姿勢コントローラを作ります（音再生はUI側の責務）。 */
   attachDance(timeline: DanceTimeline): boolean {
     this.danceTimeline = timeline
-    this.danceController = createDance(this.vrm, timeline, (t) => energyAt(timeline, t))
+    // 基準はBase Pose適用前のRest。attach時点姿勢を基準にすると腕だけ二重オフセットになる。
+    this.danceController = createDance(this.vrm, timeline, (t) => energyAt(timeline, t), this.restRotations)
     this.danceElapsed = 0
     this.danceHappyBlend = 0
     this.danceBlinkActive = false

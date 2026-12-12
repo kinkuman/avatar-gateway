@@ -115,11 +115,14 @@ export interface DanceController {
   reset(): void
 }
 
-/** VRMへ直接ダンス姿勢を書き込むコントローラ（vrm.update() は VrmRuntime 側が呼ぶ）。 */
+/** VRMへ直接ダンス姿勢を書き込むコントローラ（vrm.update() は VrmRuntime 側が呼ぶ）。
+ *  baseRotations を渡すとそこを静止姿勢とする（アバゲの Base Pose 込み姿勢を
+ *  誤って基準にすると腕だけ二重オフセットになるため、ランタイムの Rest を使う）。 */
 export function createDance(
   vrm: VRM,
   clock: DanceClock,
   energyOf: (t: number) => number,
+  baseRotations?: Map<string, THREE.Quaternion>,
 ): DanceController | null {
   const get = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name)
   const hips = get('hips')
@@ -130,11 +133,14 @@ export function createDance(
   const cache = new Map<string, { node: ReturnType<typeof get>, base: THREE.Quaternion }>()
   const capture = (name: VRMHumanBoneName) => {
     const node = get(name)
-    if (node) cache.set(name, { node, base: node.quaternion.clone() })
+    if (!node) return
+    const base = baseRotations?.get(name) ?? node.quaternion
+    cache.set(name, { node, base: base.clone() })
   }
   for (const bone of DANCE_BONES) capture(bone)
   for (const f of FINGER_BONES) {
-    for (const part of FINGER_PARTS) capture(`${f}${part}` as VRMHumanBoneName)
+    for (const part of FINGER_PARTS) capture(`left${f}${part}` as VRMHumanBoneName)
+    for (const part of FINGER_PARTS) capture(`right${f}${part}` as VRMHumanBoneName)
   }
 
   return {
