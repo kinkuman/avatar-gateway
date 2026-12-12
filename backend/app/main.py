@@ -6,13 +6,14 @@ import asyncio
 import base64
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NoReturn
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -78,6 +79,7 @@ from .services.speech_tags import (
     strip_speech_tags,
 )
 from .services.gaze_speech import GazeSpeechStore
+from .services import dance_preprocess as dance_service
 from .services.touch_interaction import present_touch_input, touch_response_instructions
 from .services.ui_settings import UiSettings, UiSettingsError, UiSettingsStore, list_backgrounds
 
@@ -1272,6 +1274,99 @@ async def audio(filename: str) -> FileResponse:
     if not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="audio/wav", filename=filename)
+
+
+DANCE_ALLOWED_SUFFIXES = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+}
+DANCE_TRACK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+def _dance_paths() -> dance_service.DancePaths:
+    return dance_service.DancePaths(settings.dance_dir / "tracks")
+
+
+def _dance_track_file(track_id: str) -> tuple[Path, str]:
+    """キャッシュ済みトラック実体とMIMEタイプを返し、無ければ404を投げる。"""
+    timeline = dance_service.load_cached_timeline(_dance_paths(), track_id)
+    if timeline is None:
+        raise HTTPException(status_code=404)
+    suffix = str((timeline.get("source") or {}).get("suffix", ""))
+    media_type = DANCE_ALLOWED_SUFFIXES.get(suffix)
+    path = _dance_paths().track_path(track_id, suffix)
+    if media_type is None or not path.is_file():
+        raise HTTPException(status_code=404)
+    return path, media_type
+
+
+@app.post("/api/dance/preprocess")
+async def dance_preprocess(file: UploadFile = File(...)) -> JSONResponse:
+    """ダンス音源をアップロード時に1度だけ前処理し、内容ハッシュでキャッシュする。"""
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in DANCE_ALLOWED_SUFFIXES:
+        raise HTTPException(status_code=415, detail="unsupported audio format")
+    data = await file.read(settings.dance_max_upload_bytes + 1)
+    if len(data) > settings.dance_max_upload_bytes:
+        raise HTTPException(status_code=413, detail="audio too large")
+    if len(data) < 1024:
+        raise HTTPException(status_code=422, detail="audio too small")
+    track_id = dance_service.compute_track_id(data)
+    paths = _dance_paths()
+    cached = dance_service.load_cached_timeline(paths, track_id)
+    if cached is not None:
+        return JSONResponse({
+            **cached,
+            "track_id": track_id,
+            "audio_url": f"/api/dance/tracks/{track_id}",
+            "cached": True,
+        })
+    try:
+        timeline = await asyncio.wait_for(
+            asyncio.to_thread(
+                dance_service.preprocess_and_cache,
+                paths,
+                track_id,
+                suffix,
+                data,
+                settings.dance_max_duration_sec,
+            ),
+            timeout=settings.dance_preprocess_timeout_sec,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="preprocess timeout") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("dance preprocess failed")
+        raise HTTPException(status_code=500, detail="preprocess failed") from None
+    return JSONResponse(
+        {**timeline, "track_id": track_id, "audio_url": f"/api/dance/tracks/{track_id}", "cached": False}
+    )
+
+
+@app.get("/api/dance/tracks/{track_id}")
+async def dance_track(track_id: str) -> FileResponse:
+    """前処理済みダンス音源だけを配信する（IDは16桁hexで路径注入なし）。"""
+    if not DANCE_TRACK_ID_RE.fullmatch(track_id):
+        raise HTTPException(status_code=404)
+    path, media_type = _dance_track_file(track_id)
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/dance/timelines/{track_id}")
+async def dance_timeline(track_id: str) -> JSONResponse:
+    """前処理済みタイムラインJSONを返す（再生中の再接続用）。"""
+    if not DANCE_TRACK_ID_RE.fullmatch(track_id):
+        raise HTTPException(status_code=404)
+    timeline = dance_service.load_cached_timeline(_dance_paths(), track_id)
+    if timeline is None:
+        raise HTTPException(status_code=404)
+    return JSONResponse({**timeline, "track_id": track_id, "cached": True})
 
 
 @app.get("/api/images/{filename}")

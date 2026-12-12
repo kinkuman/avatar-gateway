@@ -1,5 +1,6 @@
 // Three.jsの描画環境を所有し、VRM固有の振る舞いは再利用可能なランタイムへ委譲します。
-import { t, useTranslation, translateMessage } from '../i18n'
+import { readResponseMessage, t, useTranslation, translateMessage } from '../i18n'
+import { parseDanceTimeline, type DanceTimeline } from '../dance/timeline'
 import { type DragEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -117,6 +118,22 @@ function isTextInputTarget(target: EventTarget | null): boolean {
   return tagName === 'input' || tagName === 'textarea' || target.isContentEditable
 }
 
+/** ダンス前処理APIが受け付ける音源拡張子です（后端 allowlist と一致させる）。 */
+const DANCE_AUDIO_SUFFIXES = ['.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac']
+
+/** ダンス進捗を分:秒で表示するための秒数整形です。 */
+function formatDanceTime(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(clamped / 60)}:${String(clamped % 60).padStart(2, '0')}`
+}
+
+interface DanceTrack {
+  trackId: string
+  audioUrl: string
+  timeline: DanceTimeline
+  title: string
+}
+
 /** Three.jsのライフサイクルをReactから分離し、アンマウント時にGPU資源を解放します。 */
 export default function VrmStage({
   vrmUrl,
@@ -192,6 +209,14 @@ export default function VrmStage({
   const hitboxEditorPositionRef = useRef(hitboxEditorPosition)
   const [spaceTouchActive, setSpaceTouchActive] = useState(false)
   const [localMotionDragActive, setLocalMotionDragActive] = useState(false)
+  const runtimeRef = useRef<VrmRuntime | null>(null)
+  const danceAudioRef = useRef<HTMLAudioElement | null>(null)
+  const danceTrackRef = useRef<DanceTrack | null>(null)
+  const [danceTrack, setDanceTrack] = useState<DanceTrack | null>(null)
+  const [danceBusy, setDanceBusy] = useState(false)
+  const [danceError, setDanceError] = useState('')
+  const [dancePlaying, setDancePlaying] = useState(false)
+  const [danceTime, setDanceTime] = useState(0)
   const resetCameraRef = useRef<() => void>(() => undefined)
   const applyCameraRef = useRef<(value: UiCameraSettings | null) => void>(() => undefined)
   const fitCameraRef = useRef<() => void>(() => undefined)
@@ -435,33 +460,148 @@ export default function VrmStage({
 
   /** VRM表示領域へのファイル移動だけを受け取り、カメラの通常操作へ干渉させません。 */
   const handleLocalMotionDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!localMotionPreviewEnabled || !event.dataTransfer.types.includes('Files')) return
+    if ((!localMotionPreviewEnabled && !cameraReady) || !event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
     localMotionDragDepthRef.current += 1
     setLocalMotionDragActive(true)
   }
 
   const handleLocalMotionDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!localMotionPreviewEnabled || !event.dataTransfer.types.includes('Files')) return
+    if ((!localMotionPreviewEnabled && !cameraReady) || !event.dataTransfer.types.includes('Files')) return
     event.preventDefault()
-    event.dataTransfer.dropEffect = localMotionPreviewBlocked ? 'none' : 'copy'
+    event.dataTransfer.dropEffect = localMotionPreviewBlocked && danceBusy ? 'none' : 'copy'
   }
 
   const handleLocalMotionDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (!localMotionPreviewEnabled) return
+    if (!localMotionPreviewEnabled && !cameraReady) return
     event.preventDefault()
     localMotionDragDepthRef.current = Math.max(0, localMotionDragDepthRef.current - 1)
     if (localMotionDragDepthRef.current === 0) setLocalMotionDragActive(false)
   }
 
   const handleLocalMotionDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!localMotionPreviewEnabled) return
+    if (!localMotionPreviewEnabled && !cameraReady) return
     event.preventDefault()
     localMotionDragDepthRef.current = 0
     setLocalMotionDragActive(false)
     const file = event.dataTransfer.files[0]
-    if (file) onLocalMotionFile(file)
+    if (!file) return
+    // 音源はモーションプレビューではなくダンス前処理へ流す。
+    if (DANCE_AUDIO_SUFFIXES.some((suffix) => file.name.toLowerCase().endsWith(suffix))) {
+      void startDancePreprocess(file)
+      return
+    }
+    if (localMotionPreviewEnabled) onLocalMotionFile(file)
   }
+
+  /** ダンス音源をサーバーへ前処理させ、タイムラインと再生準備をまとめます。 */
+  const startDancePreprocess = async (file: File) => {
+    if (danceBusy) return
+    setDanceBusy(true)
+    setDanceError('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const response = await fetch('/api/dance/preprocess', { method: 'POST', body: form })
+      if (!response.ok) throw new Error(await readResponseMessage(response, t('stage.dance.errors.preprocessFailed')))
+      const payload = await response.json() as Record<string, unknown>
+      const timeline = parseDanceTimeline(payload)
+      const trackId = typeof payload.track_id === 'string' ? payload.track_id : ''
+      const audioUrl = typeof payload.audio_url === 'string' ? payload.audio_url : ''
+      if (!timeline || !trackId || !audioUrl) throw new Error(t('stage.dance.errors.badTimeline'))
+      const runtime = runtimeRef.current
+      if (runtime && !runtime.attachDance(timeline)) throw new Error(t('stage.dance.errors.noHips'))
+      const audio = danceAudioRef.current
+      if (audio) {
+        audio.pause()
+        audio.onended = null
+      }
+      danceTrackRef.current = { trackId, audioUrl, timeline, title: file.name }
+      setDanceTrack(danceTrackRef.current)
+      setDancePlaying(false)
+      setDanceTime(0)
+    } catch (error) {
+      setDanceError(error instanceof Error ? error.message : t('stage.dance.errors.preprocessFailed'))
+    } finally {
+      setDanceBusy(false)
+    }
+  }
+
+  /** 再生は利用者のクリック（ブラウザの音声解禁操作）からのみ開始します。 */
+  const handleDancePlay = () => {
+    const track = danceTrackRef.current
+    const runtime = runtimeRef.current
+    if (!track || !runtime || dancePlaying) return
+    let audio = danceAudioRef.current
+    if (!audio) {
+      audio = new Audio(track.audioUrl)
+      audio.onended = () => {
+        audio?.pause()
+        runtimeRef.current?.stopDance()
+        setDancePlaying(false)
+        setDanceTime(0)
+      }
+      danceAudioRef.current = audio
+    }
+    if (!runtime.attachDance(track.timeline)) {
+      // 再読み込み後のモデルにhipsが無い場合はここで案内する。
+      setDanceError(t('stage.dance.errors.noHips'))
+      return
+    }
+    runtime.setDanceAudio(audio)
+    runtime.seekDance(audio.currentTime)
+    runtime.playDance()
+    void audio.play().catch(() => {
+      runtime.stopDance()
+      setDancePlaying(false)
+      setDanceError(t('stage.dance.errors.playBlocked'))
+    })
+    setDanceError('')
+    setDancePlaying(true)
+  }
+
+  /** 音声とダンス重みを同時に止め、再生位置は保ちます。 */
+  const handleDanceStop = () => {
+    danceAudioRef.current?.pause()
+    runtimeRef.current?.stopDance()
+    setDancePlaying(false)
+  }
+
+  /** 曲差し替えに備え、音声・タイムライン・状態をまとめて破棄します。 */
+  const handleDanceClear = () => {
+    const audio = danceAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.onended = null
+      audio.src = ''
+    }
+    danceAudioRef.current = null
+    danceTrackRef.current = null
+    runtimeRef.current?.detachDance()
+    setDanceTrack(null)
+    setDancePlaying(false)
+    setDanceError('')
+    setDanceTime(0)
+  }
+
+  /** 再生中は進捗だけ軽量に反映し、停止中は状態を固定します。 */
+  useEffect(() => {
+    if (!dancePlaying) return
+    const timer = window.setInterval(() => {
+      const progress = runtimeRef.current?.getDanceProgress() ?? null
+      setDanceTime(progress?.time ?? 0)
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [dancePlaying])
+
+  /** アンマウント時に音声だけ先に止め、モデル破棄より先に再生状態を消します。 */
+  useEffect(() => () => {
+    const audio = danceAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.onended = null
+    }
+  }, [])
 
   /** 現在モデルの調整値だけをReact設定へ戻し、ブラウザ自動保存と共有保存へ接続します。 */
   const publishHitboxProfile = () => {
@@ -980,6 +1120,12 @@ export default function VrmStage({
         )
         setAvailableColliders(touchControllerRef.current.getEditableColliders())
         playerRef.current = new VrmaPlayer(vrm, (status) => statusCallbackRef.current(status))
+        runtimeRef.current = runtime
+        // モデル再読み込みでも前処理済みダンスを失わないよう、タイムラインと音声を再接続します。
+        if (danceTrackRef.current) {
+          runtime.attachDance(danceTrackRef.current.timeline)
+          if (danceAudioRef.current) runtime.setDanceAudio(danceAudioRef.current)
+        }
         fitCameraToVrm(vrm)
         setLoadProgress(null)
       }, (progress) => {
@@ -1023,6 +1169,13 @@ export default function VrmStage({
 
     return () => {
       disposed = true
+      runtimeRef.current = null
+      const danceAudio = danceAudioRef.current
+      if (danceAudio) {
+        danceAudio.pause()
+        danceAudio.onended = null
+      }
+      setDancePlaying(false)
       runtime?.endTouchFollow()
       cancelAnimationFrame(frame)
       observer.disconnect()
@@ -1193,6 +1346,23 @@ export default function VrmStage({
         >
           {clothesVisible ? '🪲PUTON' : '🪲CASTOFF'}
         </button>
+      )}
+      {cameraReady && (danceTrack || danceBusy || danceError) && (
+        <div className="dance-control" aria-label={t('stage.dance.title')}>
+          <strong title={danceTrack?.title}>{danceTrack ? t('stage.dance.ready') : t('stage.dance.title')}</strong>
+          {danceBusy && <span role="status">{t('stage.dance.preparing')}</span>}
+          {danceError && <span role="alert">{translateMessage(danceError)}</span>}
+          {danceTrack && !danceBusy && (
+            <>
+              <div className="dance-control-row">
+                <button type="button" onClick={handleDancePlay} disabled={dancePlaying}>{t('stage.dance.play')}</button>
+                <button type="button" onClick={handleDanceStop} disabled={!dancePlaying}>{t('stage.dance.stop')}</button>
+                <button type="button" onClick={handleDanceClear}>{t('stage.dance.clear')}</button>
+              </div>
+              <small>{formatDanceTime(danceTime)} / {formatDanceTime(danceTrack.timeline.duration)}</small>
+            </>
+          )}
+        </div>
       )}
     </div>
   )

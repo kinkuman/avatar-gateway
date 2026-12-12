@@ -69,6 +69,13 @@ button, textarea { font: inherit; }
 .cast-off-button:hover:not(:disabled) { background: #334155e8; }
 .cast-off-button.active { color: #fff7ed; border-color: #fb923c; background: #9a3412e8; }
 .cast-off-button:disabled { opacity: .5; cursor: not-allowed; }
+.dance-control { position: absolute; z-index: 4; left: max(22px, env(safe-area-inset-left)); bottom: calc(max(20px, env(safe-area-inset-bottom)) + 16px); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #ffffff2e; border-radius: 12px; color: #e2e8f0; background: #0f172acc; box-shadow: 0 8px 24px #0003; backdrop-filter: blur(8px); max-width: 260px; font-size: 12px; }
+.dance-control strong { font-size: 13px; overflow-wrap: anywhere; }
+.dance-control-row { display: flex; gap: 6px; }
+.dance-control button { padding: 6px 10px; border: 1px solid #ffffff2e; border-radius: 8px; color: #e2e8f0; background: #1e293bcc; cursor: pointer; }
+.dance-control button:hover:not(:disabled) { background: #334155e8; }
+.dance-control button:disabled { opacity: .5; cursor: not-allowed; }
+.dance-control span[role="alert"] { color: #fca5a5; }
 .vrm-stage.touch-active .vrm-canvas canvas { cursor: pointer; }
 .vrm-stage.hitbox-editing .vrm-canvas canvas { cursor: crosshair; }
 .hitbox-editor { position: absolute; z-index: 7; top: 120px; left: 22px; display: grid; gap: 8px; width: min(290px, calc(100% - 44px)); padding: 10px; border: 1px solid #facc1566; border-radius: 11px; color: #e2e8f0; background: #0f172ae6; box-shadow: 0 8px 24px #0004; backdrop-filter: blur(8px); }

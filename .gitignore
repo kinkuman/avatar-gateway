@@ -18,6 +18,7 @@ local-assets/backgrounds/*
 !local-assets/backgrounds/.gitkeep
 local-assets/whisper/
 runtime/audio/*.wav
+runtime/dance/tracks/*
 runtime/images/*
 runtime/gaze_speech.json
 runtime/gaze_speech.json.tmp

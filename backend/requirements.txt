@@ -7,3 +7,6 @@ pytest>=8,<9
 pytest-asyncio>=0.24,<1
 faster-whisper>=1.2,<2
 huggingface-hub>=0.21,<2
+librosa>=0.10,<0.12
+soundfile>=0.12,<1
+python-multipart>=0.0.9,<1
