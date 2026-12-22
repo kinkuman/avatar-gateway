@@ -571,6 +571,16 @@ export default function VrmStage({
     setDancePlaying(false)
   }
 
+  /** 音声の再生位置とダンス時刻を同期します(再生中・停止中のどちらでも効きます)。 */
+  const handleDanceSeek = (seconds: number) => {
+    const audio = danceAudioRef.current
+    if (audio) {
+      audio.currentTime = seconds
+    }
+    runtimeRef.current?.seekDance(seconds)
+    setDanceTime(seconds)
+  }
+
   /** 曲差し替えに備え、音声・タイムライン・状態をまとめて破棄します。 */
   const handleDanceClear = () => {
     const audio = danceAudioRef.current
@@ -1363,6 +1373,16 @@ export default function VrmStage({
                 <button type="button" onClick={handleDanceStop} disabled={!dancePlaying}>{t('stage.dance.stop')}</button>
                 <button type="button" onClick={handleDanceClear}>{t('stage.dance.clear')}</button>
               </div>
+              <input
+                className="dance-seek"
+                type="range"
+                min={0}
+                max={danceTrack.timeline.duration}
+                step={0.1}
+                value={Math.min(danceTime, danceTrack.timeline.duration)}
+                aria-label={t('stage.dance.seek')}
+                onChange={(event) => handleDanceSeek(Number(event.target.value))}
+              />
               <small>{formatDanceTime(danceTime)} / {formatDanceTime(danceTrack.timeline.duration)}</small>
             </>
           )}

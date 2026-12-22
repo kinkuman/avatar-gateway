@@ -469,6 +469,7 @@
   "stage.dance.play": "Play",
   "stage.dance.preparing": "Preparing… just a moment",
   "stage.dance.ready": "Track ready",
+  "stage.dance.seek": "Seek",
   "stage.dance.stop": "Stop",
   "stage.dance.title": "Dance",
   "stage.errors.invalidVrm": "Could not read VRM information. Check that the file is a supported VRM.",

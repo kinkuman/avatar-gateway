@@ -5,7 +5,9 @@ IvyDance（Codex製 dance.mjs）はBPM・サビ窓・口パクを人間が曲毎
 - BPM/オフセット: librosa のビート追跡
 - セクション（サビ/静穏）: RMS + spectral flux のエネルギー窓（中央値平滑化、最低6秒）
 - 口カーブ: 母音帯域（F1/F2相当）の有声エネルギーを24fpsで正規化
-- 瞬き/笑顔: 決定的なハッシュ基準（同じ音源→同じ演出）
+- 笑顔窓: セクション平均エネルギーが曲中最も派手なセクションの85%以上の全セクション
+  （曲前半のサビも拾う）。末尾は和声成分が途切れた位置で切る（アウトロ無笑顔）
+- 瞬き: 決定的なハッシュ基準（同じ音源→同じ演出）
 前処理はアップロード時の一度きり（常駐ループなし）、内容ハッシュでキャッシュする。
 """
 
@@ -18,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-TIMELINE_VERSION = 1
+TIMELINE_VERSION = 2
 MOUTH_FPS = 24.0
 MIN_SECTION_SECONDS = 6.0
 ENERGY_LEVELS = (0.26, 0.82, 1.25)
@@ -109,6 +111,13 @@ def _merge_sections(raw: list[tuple[float, float, int]], min_seconds: float) -> 
     return [(s, e, int(lv)) for s, e, lv in combined]
 
 
+def _combined_curve(rms: list[float], flux: list[float]) -> list[float]:
+    """RMSとspectral fluxを中央値平滑化して0.65/0.35で合成した1秒グリッドの派手さ曲線。"""
+    rms_n = _median_filter(_normalize(rms), 2)
+    flux_n = _median_filter(_normalize(flux), 2)
+    return [0.65 * r + 0.35 * f for r, f in zip(rms_n, flux_n)]
+
+
 def _sections_from_energy(
     seconds: list[float],
     rms: list[float],
@@ -118,9 +127,7 @@ def _sections_from_energy(
 ) -> list[dict[str, Any]]:
     if len(seconds) < 4:
         return []
-    rms_n = _median_filter(_normalize(rms), 2)
-    flux_n = _median_filter(_normalize(flux), 2)
-    combined = [0.65 * r + 0.35 * f for r, f in zip(rms_n, flux_n)]
+    combined = _combined_curve(rms, flux)
     low = _percentile(combined, 0.30)
     high = _percentile(combined, 0.72)
     raw: list[tuple[float, float, int]] = []
@@ -208,12 +215,42 @@ def _blink_times(duration: float, seed: int) -> list[float]:
     return times
 
 
-def _happy_windows(sections: list[dict[str, Any]]) -> list[dict[str, float]]:
-    return [
-        {"start": s["start"], "end": s["end"]}
-        for s in sections
-        if s["energy"] >= ENERGY_LEVELS[2] - 1e-6
-    ]
+def _happy_windows(
+    sections: list[dict[str, Any]],
+    seconds: list[float],
+    combined: list[float],
+    vocal: list[float],
+) -> list[dict[str, float]]:
+    """セクション平均エネルギーで笑顔窓を選ぶ。
+
+    従来はフレーム全体のパーセンタイルで最上位レベルだけだったため、
+    曲後半が派手な曲では前半のサビが選されず、最後の窓が曲終了まで続いた。
+    ここでは「曲中最も派手なセクションの85%以上」を窓とし、全サビを拾う。
+    末尾は和声成分(vocal代理)が途切れた位置+1.5秒で切る。
+    """
+    if not sections or not combined:
+        return []
+    means: list[float] = []
+    last_voice: list[float | None] = []
+    for s in sections:
+        vals = [combined[i] for i, t in enumerate(seconds) if s["start"] <= t < s["end"]]
+        voiced = [t for i, t in enumerate(seconds) if s["start"] <= t < s["end"] and vocal[i] >= 0.12]
+        means.append(sum(vals) / len(vals) if vals else 0.0)
+        last_voice.append(max(voiced) if voiced else None)
+    peak = max(means) if means else 0.0
+    if peak <= 1e-9:
+        return []
+    threshold = 0.85 * peak
+    windows: list[dict[str, float]] = []
+    for s, avg, voice in zip(sections, means, last_voice):
+        if avg < threshold or voice is None:
+            continue
+        end = min(s["end"], voice + 1.5)
+        if windows and windows[-1]["end"] >= s["start"] - 0.5:
+            windows[-1]["end"] = max(windows[-1]["end"], end)
+        else:
+            windows.append({"start": s["start"], "end": end})
+    return [w for w in windows if w["end"] - w["start"] >= 2.0]
 
 
 def _fit_bpm(tempo: float, beats: list[float]) -> tuple[float, float]:
@@ -272,6 +309,7 @@ def preprocess_audio_bytes(data: bytes, max_duration_sec: float) -> dict[str, An
         p = float(perc_rms[i]) if i < len(perc_rms) else 0.0
         vocal_per_sec.append(h / (h + p + 1e-9))
 
+    combined = _combined_curve(rms_per_sec, flux_per_sec)
     sections = _sections_from_energy(seconds, rms_per_sec, flux_per_sec, vocal_per_sec, duration)
     if not sections:
         sections = [{"start": 0.0, "end": round(duration, 3), "energy": ENERGY_LEVELS[1]}]
@@ -287,7 +325,7 @@ def preprocess_audio_bytes(data: bytes, max_duration_sec: float) -> dict[str, An
         "sections": sections,
         "mouth": {"fps": MOUTH_FPS, "values": mouth},
         "blink": {"times": _blink_times(duration, seed)},
-        "happy": {"windows": _happy_windows(sections)},
+        "happy": {"windows": _happy_windows(sections, seconds, combined, vocal_per_sec)},
     }
 
 

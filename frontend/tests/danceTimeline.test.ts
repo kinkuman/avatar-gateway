@@ -10,7 +10,7 @@ import {
 } from '../src/dance/timeline.ts'
 
 const VALID = {
-  version: 1,
+  version: 2,
   duration: 100,
   bpm: 92.5,
   offset: 6,
@@ -39,7 +39,7 @@ test('parseDanceTimeline accepts server schema', () => {
 
 test('parseDanceTimeline rejects bad payloads', () => {
   assert.equal(parseDanceTimeline(null), null)
-  assert.equal(parseDanceTimeline({ ...VALID, version: 2 }), null)
+  assert.equal(parseDanceTimeline({ ...VALID, version: 3 }), null)
   assert.equal(parseDanceTimeline({ ...VALID, bpm: 0 }), null)
   assert.equal(parseDanceTimeline({ ...VALID, duration: -1 }), null)
   const noMouth = { ...VALID, mouth: { fps: 24, values: [] } }
@@ -90,7 +90,7 @@ test('happyAt raises contribution inside windows with fades', () => {
   const timeline = validTimeline()
   assert.ok(timeline)
   assert.equal(happyAt(timeline, 30), 0.06)
-  assert.equal(happyAt(timeline, 80), 0.2)
+  assert.equal(happyAt(timeline, 80), 1.0)
   assert.equal(happyAt(timeline, 68), 0) // start-1s より外
-  assert.ok(happyAt(timeline, 68.5) > 0 && happyAt(timeline, 68.5) < 0.2)
+  assert.ok(happyAt(timeline, 68.5) > 0 && happyAt(timeline, 68.5) < 1.0)
 })

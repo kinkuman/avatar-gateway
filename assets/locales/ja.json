@@ -469,6 +469,7 @@
   "stage.dance.play": "再生",
   "stage.dance.preparing": "前処理中…少し待ってね",
   "stage.dance.ready": "曲の準備完了",
+  "stage.dance.seek": "シーク",
   "stage.dance.stop": "停止",
   "stage.dance.title": "ダンス",
   "stage.errors.invalidVrm": "VRM情報を読み取れませんでした。対応するVRMファイルか確認してください。",

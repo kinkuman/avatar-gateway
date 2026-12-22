@@ -1,5 +1,5 @@
 // 音源前処理で作った timeline.json を安全に読み、再生時刻から演出値を取り出す。
-// バックエンドの dance_preprocess.py とスキーマを共有する（version=1）。
+// バックエンドの dance_preprocess.py とスキーマを共有する（version=2）。
 
 export interface DanceSection {
   start: number
@@ -24,7 +24,7 @@ export interface DanceTimeline {
   source?: { track_id: string; suffix: string }
 }
 
-export const DANCE_TIMELINE_VERSION = 1
+export const DANCE_TIMELINE_VERSION = 2
 const SECTION_BLEND_SECONDS = 1.5
 const BLINK_DURATION_SECONDS = 0.18
 
@@ -140,7 +140,7 @@ export function happyAt(timeline: DanceTimeline, t: number): number {
   for (const win of timeline.happy.windows) {
     if (t >= win.start - fade && t <= win.end + fade) {
       const edge = Math.min(t - (win.start - fade), (win.end + fade) - t)
-      return 0.2 * clamp(edge / fade, 0, 1)
+      return 1.0 * clamp(edge / fade, 0, 1)
     }
   }
   return 0.06

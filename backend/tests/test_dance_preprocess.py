@@ -101,6 +101,31 @@ def test_preprocess_sections_cover_full_song() -> None:
     assert loud_high and quiet_low
 
 
+def _synthetic_samples(seconds: float, bpm: float, *, vocal: bool = True) -> "np.ndarray":
+    """_synthetic_wavの生サンプル版(連結用)。"""
+    a, _ = sf.read(io.BytesIO(_synthetic_wav(seconds, bpm, vocal=vocal)))
+    return a
+
+
+def test_happy_windows_cover_first_chorus_and_stop_at_outro() -> None:
+    """v2回帰: 後半が派手な曲でも前半サビを窓に含め、静かなアウトロへ窓を伸ばさない。"""
+    chorus1 = 0.92 * _synthetic_samples(12.0, 120.0)
+    verse = 0.2 * _synthetic_samples(12.0, 120.0, vocal=False)
+    chorus2 = 1.0 * _synthetic_samples(12.0, 120.0)
+    outro = 0.05 * _synthetic_samples(6.0, 120.0, vocal=False)
+    sr = 22050
+    parts = np.concatenate([chorus1, verse, chorus2, outro])
+    buffer = io.BytesIO()
+    sf.write(buffer, parts, sr, format="WAV", subtype="PCM_16")
+    timeline = dance_service.preprocess_audio_bytes(buffer.getvalue(), max_duration_sec=600)
+    windows = timeline["happy"]["windows"]
+    assert windows, "笑顔窓が1つもない"
+    # 前半サビ(0〜12秒)をカバーする窓がある(v1の全体パーセンタイル選別では落ちた)
+    assert any(w["start"] < 1.0 and w["end"] > 10.0 for w in windows)
+    # アウトロへ窓が伸びきらない(曲終了手前で止まる)
+    assert all(w["end"] < timeline["duration"] - 2.0 for w in windows)
+
+
 def test_preprocess_silence_has_closed_mouth() -> None:
     sr = 22050
     signal = 0.0005 * np.sin(2 * math.pi * 440.0 * np.arange(sr * 6) / sr)
