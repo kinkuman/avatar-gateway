@@ -14,6 +14,8 @@ import type {
 import { shouldHoldBlinkDuringExpression } from './expressionBlinkGate'
 import { PerlinNoise2D } from './PerlinNoise2D'
 import type { PrimaryMotionKind, StaticVrmPose } from './VrmaPlayer'
+import { createDance, type DanceController } from '../dance/dance'
+import { blinkAt, energyAt, happyAt, mouthAt, type DanceTimeline } from '../dance/timeline'
 
 const MOTION_WEIGHTS: Record<AvatarState, number> = {
   idle: 1,
@@ -118,6 +120,18 @@ export class VrmRuntime {
   private faceFollowTarget: FaceFollowAngles | null = null
   private faceFollowPose: FaceFollowPose = createFaceFollowPose()
   private faceHeat = 0
+  private danceController: DanceController | null = null
+  private danceTimeline: DanceTimeline | null = null
+  private danceAudio: HTMLAudioElement | null = null
+  private danceWeight = 0
+  private danceWeightTarget = 0
+  private danceElapsed = 0
+  private danceHappyBlend = 0
+  private danceBlinkActive = false
+  private danceBlinkStartedAt = 0
+  private danceBlinkDuration = 0.18
+  private danceHappyResumeAt = -1
+  private danceHappyLastEnd = -1
 
   constructor(private readonly vrm: VRM, private readonly config: AvatarMotionConfig) {
     this.random = seededRandom(config.seed)
@@ -274,12 +288,73 @@ export class VrmRuntime {
     this.touchFollowTargetY = 0
   }
 
+  /** 前処理済みタイムラインを保持し、ダンス姿勢コントローラを作ります（音再生はUI側の責務）。 */
+  attachDance(timeline: DanceTimeline): boolean {
+    this.danceTimeline = timeline
+    // 基準はBase Pose適用前のRest。attach時点姿勢を基準にすると腕だけ二重オフセットになる。
+    this.danceController = createDance(this.vrm, timeline, (t) => energyAt(timeline, t), this.restRotations)
+    this.danceElapsed = 0
+    this.danceHappyBlend = 0
+    this.danceBlinkActive = false
+    this.danceHappyResumeAt = -1
+    this.danceHappyLastEnd = -1
+    return this.danceController !== null
+  }
+
+  /** ダンス解除。VRMのボーンは毎フレームRest基準から組み直すので残留姿勢ズレは起きません。 */
+  detachDance(): void {
+    this.danceController = null
+    this.danceTimeline = null
+    this.danceAudio = null
+    this.danceWeightTarget = 0
+    this.danceWeight = 0
+  }
+
+  /** ダンス音源要素を登録し、再生時刻をA/V同期の基準にします。 */
+  setDanceAudio(element: HTMLAudioElement | null): void {
+    this.danceAudio = element
+  }
+
+  /** 再生開始/再開。ダンスが無いときは何もしません（音だけ流れる状態を作らない）。 */
+  playDance(): void {
+    if (this.danceController && this.danceTimeline) this.danceWeightTarget = 1
+  }
+
+  /** 任意の曲中秒へ飛ばす（再生中の再接続でUIの進捗と脳内時計を揃える）。 */
+  seekDance(time: number): void {
+    this.danceElapsed = Math.max(0, time)
+  }
+
+  /** 停止。ダンス寄与だけを滑らかに消し、表情は次フレームから通常値へ戻ります。 */
+  stopDance(): void {
+    this.danceWeightTarget = 0
+  }
+
+  hasDance(): boolean {
+    return this.danceController !== null && this.danceTimeline !== null
+  }
+
+  isDancePlaying(): boolean {
+    return this.danceWeightTarget > 0.5
+  }
+
+  /** ダンス進捗と曲長。UIの再生ボタン表示と進捗バーが毎フレーム参照する。 */
+  getDanceProgress(): { time: number; duration: number } | null {
+    if (!this.danceTimeline) return null
+    return { time: this.danceElapsed, duration: this.danceTimeline.duration }
+  }
+
   /** 毎フレーム、基準姿勢に小さな差分を重ねてからVRM全体を更新します。 */
   update(delta: number, elapsed: number): void {
     this.captureEvaluatedPose()
     const blend = 1 - Math.exp(-this.config.transitionSpeed * delta)
     this.motionWeight = THREE.MathUtils.lerp(this.motionWeight, MOTION_WEIGHTS[this.state], blend)
     this.basePoseWeight = THREE.MathUtils.lerp(this.basePoseWeight, 1, blend)
+
+    this.updateDanceClock()
+    const danceBlend = 1 - Math.exp(-3 * delta)
+    this.danceWeight = THREE.MathUtils.lerp(this.danceWeight, this.danceWeightTarget, danceBlend)
+    if (this.danceWeight < 0.005 && this.danceWeightTarget === 0) this.danceWeight = 0
 
     this.applyPrimaryPose()
     this.updateFaceFollow(delta)
@@ -289,6 +364,23 @@ export class VrmRuntime {
     this.updateFaceHeat(delta)
     this.updateMouth()
     this.vrm.update(delta)
+  }
+
+  /** 音源要素があればその再生時刻、無ければ内部時計をダンスの曲中秒として進めます。 */
+  private updateDanceClock(): void {
+    if (!this.danceController || !this.danceTimeline) return
+    const audio = this.danceAudio
+    if (audio && !audio.paused && !audio.ended) {
+      this.danceElapsed = audio.currentTime
+      return
+    }
+    if (this.danceWeightTarget > 0.5) {
+      this.danceElapsed += 1 / 60
+      if (this.danceElapsed >= this.danceTimeline.duration) {
+        this.danceElapsed = this.danceTimeline.duration
+        this.danceWeightTarget = 0
+      }
+    }
   }
 
   /** プロシージャル差分を加える前に、主動作が出力したQuaternionを退避します。 */
@@ -355,6 +447,11 @@ export class VrmRuntime {
     const allowBodyJerk = this.primaryMotionKind !== 'animation'
       && this.idleMotionScale === this.idleMotionTransitionTarget
     const sway = this.updateBodySway(elapsed, Math.min(delta, 1 / 30), allowBodyJerk)
+    if (this.danceWeight > 0.004 && this.primaryMotionKind) {
+      // おてて等のVRMA主動作が来たらダンスは大人しく下がる（音停止はUI側）。
+      this.danceWeightTarget = 0
+    }
+    const danceNow = this.danceWeight > 0.004 && !this.primaryMotionKind
     const radians = THREE.MathUtils.degToRad
     this.applyProceduralRotation('hips', radians(sway.z * 0.04) * weight, 0, radians(sway.x * 0.1) * weight)
     this.applyProceduralRotation('spine', radians(sway.z * 0.06) * weight, 0, radians(sway.x * 0.18) * weight)
@@ -363,7 +460,7 @@ export class VrmRuntime {
     const headYaw = this.noise.perlin2(elapsed * motion.headYawTimeScale, 560) * motion.headYawDegrees
     const headTilt = this.noise.perlin2(elapsed * motion.headTiltTimeScale, 840) * motion.headTiltDegrees
     const neckTilt = this.noise.perlin2(elapsed * motion.headTiltTimeScale, 917) * motion.headTiltDegrees * 0.5
-    const follow = this.faceFollowPose.weight * THREE.MathUtils.lerp(1, 0.45, this.primaryMotionWeight)
+    const follow = this.faceFollowPose.weight * THREE.MathUtils.lerp(1, 0.45, this.primaryMotionWeight) * (1 - this.danceWeight)
     const idle = 1 - this.faceFollowPose.weight
     this.applyProceduralRotation(
       'neck',
@@ -398,6 +495,11 @@ export class VrmRuntime {
     this.updateChestTouchRecoil(Math.min(delta, 1 / 30), recoilScale)
     this.updateLocalTouchRecoils(Math.min(delta, 1 / 30), recoilScale)
     this.updateTouchFollowMotion(Math.min(delta, 1 / 30))
+
+    // ダンスは全プロシージャル合成後にslerpで寄せ、重み1で待機微動を置き換える。
+    if (danceNow && this.danceController) {
+      this.danceController.update(this.danceElapsed, this.danceWeight)
+    }
   }
 
   /** 部位に応じたボーンへ追従姿勢を加算し、待機動作やVRMAを置き換えずに撫で感を作ります。 */
@@ -712,16 +814,31 @@ export class VrmRuntime {
     const selectedExpression = this.agentExpression === 'shy' ? 'happy' : this.agentExpression
     const currentWeights: number[] = []
     const targetWeights: number[] = []
+    const danceActive = this.danceWeight > 0.004 && this.danceTimeline !== null
+    const danceHappy = danceActive && this.danceTimeline
+      ? happyAt(this.danceTimeline, this.danceElapsed) * this.danceWeight
+      : 0
     for (const name of EXPRESSION_NAMES) {
       const current = this.expressionValues.get(name) ?? 0
       const agentTarget = selectedExpression === name ? this.config.agentExpressionWeights[name] : 0
-      const target = Math.max(targets[name] ?? 0, agentTarget)
+      const danceTarget = name === 'happy' ? danceHappy : 0
+      const target = Math.max(targets[name] ?? 0, agentTarget, danceTarget)
       currentWeights.push(current)
       targetWeights.push(target)
       const next = THREE.MathUtils.lerp(current, target, blend)
       this.expressionValues.set(name, next)
       const resolved = this.resolvedExpressionNames.get(name)
       if (resolved) manager.setValue(resolved, next)
+    }
+    if (danceActive && this.danceTimeline) {
+      // タイムラインの瞬きスケジュールを優先発火させ、通常瞬きは裏で走り続けさせる。
+      if (blinkAt(this.danceTimeline, this.danceElapsed) > 0.5 && !this.danceBlinkActive) {
+        this.danceBlinkActive = true
+        this.danceBlinkStartedAt = this.danceElapsed
+        this.danceBlinkDuration = 0.18
+      }
+    } else {
+      this.danceBlinkActive = false
     }
     const holdBlink = shouldHoldBlinkDuringExpression(
       this.suppressBlinkDuringExpression,
@@ -778,6 +895,20 @@ export class VrmRuntime {
       this.blinkActive = false
       this.applyBlink(manager, 0, 0)
       return
+    }
+
+    // ダンス瞬きは曲中の固定タイミング。発火中はランダム瞬きを止めて二重まばたきを防ぎます。
+    if (this.danceBlinkActive) {
+      const progress = (this.danceElapsed - this.danceBlinkStartedAt) / this.danceBlinkDuration
+      if (progress >= 1) {
+        this.danceBlinkActive = false
+      } else {
+        const raw = progress < 0.5
+          ? (1 - Math.cos(progress * 2 * Math.PI)) * 0.5
+          : (1 - Math.cos((1 - progress) * 2 * Math.PI)) * 0.5
+        this.applyBlink(manager, raw, raw)
+        return
+      }
     }
 
     const config = this.config.blink
@@ -853,6 +984,10 @@ export class VrmRuntime {
       if (cooked >= config.cutoff) {
         mouth = Math.min(cooked * config.expressionScale, config.maxOpen)
       }
+    }
+    if (this.danceTimeline && this.danceWeight > 0.004) {
+      // 発話解析が無音でも口を開け続けないよう、ダンス口曲線は重みで淡く合成する。
+      mouth = Math.max(mouth, mouthAt(this.danceTimeline, this.danceElapsed) * this.danceWeight)
     }
     this.vrm.expressionManager?.setValue('aa', mouth)
   }

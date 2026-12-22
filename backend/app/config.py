@@ -109,6 +109,10 @@ class Settings:
     ui_settings_file: Path = PROJECT_ROOT / "config" / "ui.json"
     audio_dir: Path = PROJECT_ROOT / "runtime" / "audio"
     image_dir: Path = PROJECT_ROOT / "runtime" / "images"
+    dance_dir: Path = PROJECT_ROOT / "runtime" / "dance"
+    dance_max_upload_bytes: int = int(os.getenv("AVATAR_GATEWAY_DANCE_MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
+    dance_max_duration_sec: float = float(os.getenv("AVATAR_GATEWAY_DANCE_MAX_DURATION_SEC", "600"))
+    dance_preprocess_timeout_sec: float = float(os.getenv("AVATAR_GATEWAY_DANCE_PREPROCESS_TIMEOUT_SEC", "180"))
     image_retention_days: int = int(os.getenv("AVATAR_GATEWAY_IMAGE_RETENTION_DAYS", "90"))
     gateway_host: str = os.getenv("AVATAR_GATEWAY_HOST", "127.0.0.1").strip()
     gateway_port: int = int(os.getenv("AVATAR_GATEWAY_PORT", "8000"))
