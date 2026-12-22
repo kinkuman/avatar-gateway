@@ -333,6 +333,7 @@ button, textarea { font: inherit; }
 .settings-range input { width: 100%; margin-top: 12px; accent-color: #2563eb; }
 .settings-select { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 10px; color: #475569; font-size: 11px; }
 .settings-select select { min-width: 0; padding: 8px 9px; border: 1px solid #cbd5e1; border-radius: 8px; color: #334155; background: #fff; }
+.settings-room-placement { display: grid; gap: 12px; margin: 4px 0 14px; padding: 10px 0; border-top: 1px solid #e2e8f0; }
 .settings-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-row-actions button { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; color: #334155; background: #fff; cursor: pointer; font-size: 11px; }
 .settings-row-actions button:hover { background: #f1f5f9; }

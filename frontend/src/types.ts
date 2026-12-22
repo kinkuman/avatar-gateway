@@ -132,11 +132,17 @@ export type UiBackgroundFit = 'cover' | 'contain'
 export interface UiBackgroundSettings {
   file: string | null
   fit: UiBackgroundFit
+  position: UiVector3
+  yaw: number
+  scale: number
 }
+
+export type BackgroundKind = 'image' | 'model'
 
 export interface BackgroundAsset {
   file: string
   url: string
+  kind: BackgroundKind
 }
 
 export type VrmTouchRegion = 'head' | 'ear' | 'tail' | 'chest' | 'hips' | 'groin' | 'thigh' | 'hand' | 'foot'

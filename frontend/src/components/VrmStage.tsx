@@ -9,6 +9,7 @@ import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
 
 import { defaultAvatarCamera, defaultAvatarMotion } from '../config/avatar'
 import type { FaceFollowAngles } from '../lib/faceFollow'
+import { eyeFromFace, glassCameraShift, smoothParallax } from '../lib/faceFollow'
 import type {
   AvatarExpression,
   AvatarState,
@@ -17,6 +18,8 @@ import type {
   MotionPlayback,
   DisplayMode,
   UiBackgroundFit,
+  UiVector3,
+  BackgroundKind,
   UiCameraSettings,
   UiTouchHitboxProfile,
   UiTouchInteractionSettings,
@@ -28,6 +31,7 @@ import { CastOffController } from '../vrm/CastOffController'
 import { logCastOffVrmStructure } from '../vrm/CastOffDiagnostics'
 import { VrmRuntime } from '../vrm/VrmRuntime'
 import { VrmTouchController } from '../vrm/VrmTouchController'
+import { placeBackgroundRoom } from '../vrm/backgroundRoom'
 import { VrmaPlayer } from '../vrm/VrmaPlayer'
 
 interface Props {
@@ -42,7 +46,11 @@ interface Props {
   cameraSettings: UiCameraSettings | null
   framingMode: DisplayMode
   backgroundUrl: string | null
+  backgroundKind: BackgroundKind | null
   backgroundFit: UiBackgroundFit
+  backgroundPosition: UiVector3
+  backgroundYaw: number
+  backgroundScale: number
   castOffEnabled: boolean
   touchInteraction: UiTouchInteractionSettings
   touchBlocked: boolean
@@ -57,6 +65,7 @@ interface Props {
   onVrmTouchDetected: () => void
   onVrmTouch: (input: VrmTouchInput) => void
   faceFollowRef: { current: FaceFollowAngles | null }
+  parallaxEnabled: boolean
 }
 
 interface HitboxEditorPosition {
@@ -121,7 +130,11 @@ export default function VrmStage({
   cameraSettings,
   framingMode,
   backgroundUrl,
+  backgroundKind,
   backgroundFit,
+  backgroundPosition,
+  backgroundYaw,
+  backgroundScale,
   castOffEnabled,
   touchInteraction,
   touchBlocked,
@@ -136,6 +149,7 @@ export default function VrmStage({
   onVrmTouchDetected,
   onVrmTouch,
   faceFollowRef,
+  parallaxEnabled,
 }: Props) {
   useTranslation()
   const hostRef = useRef<HTMLDivElement>(null)
@@ -161,6 +175,7 @@ export default function VrmStage({
   const mirrorHitboxesRef = useRef(true)
   const hitboxProfileCallbackRef = useRef(onTouchHitboxProfileChange)
   const effectiveTouchModeRef = useRef(false)
+  const parallaxEnabledRef = useRef(parallaxEnabled)
   const localMotionDragDepthRef = useRef(0)
   const [loadProgress, setLoadProgress] = useState<number | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -181,6 +196,10 @@ export default function VrmStage({
   const applyCameraRef = useRef<(value: UiCameraSettings | null) => void>(() => undefined)
   const fitCameraRef = useRef<() => void>(() => undefined)
   const selectColliderRef = useRef<(id: VrmTouchColliderId | null) => void>(() => undefined)
+  const backgroundModelUrlRef = useRef<(url: string | null) => void>(() => undefined)
+  const backgroundPlaceRef = useRef<() => void>(() => undefined)
+  const backgroundDragRef = useRef({ position: backgroundPosition, yaw: backgroundYaw, scale: backgroundScale })
+  backgroundDragRef.current = { position: backgroundPosition, yaw: backgroundYaw, scale: backgroundScale }
 
   /** 保存座標やドラッグ先を表示領域へ収め、ウインドウ全体を操作不能な場所へ出しません。 */
   const clampHitboxEditorPosition = (position: HitboxEditorPosition): HitboxEditorPosition => {
@@ -248,7 +267,8 @@ export default function VrmStage({
     expressionRef.current = avatarExpression
     suppressBlinkDuringExpressionRef.current = suppressBlinkDuringExpression
     analyserRef.current = analyser
-  }, [avatarState, avatarExpression, suppressBlinkDuringExpression, analyser])
+    parallaxEnabledRef.current = parallaxEnabled
+  }, [avatarState, avatarExpression, suppressBlinkDuringExpression, analyser, parallaxEnabled])
 
   useEffect(() => {
     statusCallbackRef.current = onMotionStatus
@@ -489,7 +509,7 @@ export default function VrmStage({
 
     const scene = new THREE.Scene()
     // 顔へ寄ったときに目や肌が手前クリップで欠けないよう、接写用のnear値を使います。
-    const camera = new THREE.PerspectiveCamera(defaultAvatarCamera.fovDegrees, 1, 0.01, 20)
+    const camera = new THREE.PerspectiveCamera(defaultAvatarCamera.fovDegrees, 1, 0.01, 40)
     camera.position.set(0, 1.35, 2.6)
     // 壁紙をThree.jsの照明・カメラから分離し、CSSのcover/containで安定表示します。
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
@@ -533,6 +553,94 @@ export default function VrmStage({
       })
     }
     controls.addEventListener('end', publishCamera)
+
+    const parallaxRest = new THREE.Vector3()
+    const parallaxRestQuaternion = new THREE.Quaternion()
+    const parallaxRight = new THREE.Vector3()
+    const parallaxUp = new THREE.Vector3()
+    const parallaxOffset = new THREE.Vector3()
+    let parallaxX = 0
+    let parallaxY = 0
+    let parallaxDistance = 0.9
+    let parallaxHasFace = false
+    let parallaxActive = false
+    /** 立体視中のホイールはズームではなく、注視点までの前後距離にします。 */
+    const PARALLAX_WHEEL_MIN = 0.55
+    const PARALLAX_WHEEL_MAX = 4
+    const handleParallaxWheel = (event: WheelEvent) => {
+      if (!parallaxEnabledRef.current) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      const distance = camera.position.distanceTo(controls.target)
+      const next = Math.min(PARALLAX_WHEEL_MAX, Math.max(PARALLAX_WHEEL_MIN, distance * Math.exp(event.deltaY * 0.001)))
+      camera.position.sub(controls.target).setLength(next).add(controls.target)
+      publishCamera()
+    }
+    renderer.domElement.addEventListener('wheel', handleParallaxWheel, { capture: true, passive: false })
+    /**
+     * 垂直なガラスの前にいる目の位置へ、カメラだけを動かします。
+     * 注視点は固定するので、奥の点と手前の点は画面上で逆方向へずれます。
+     * 動かした位置は描画の直後に戻します。描画の前に戻すと、そのフレームは正面のままになります。
+     * 次のフレームへ残すと、OrbitControlsがずれを回転や接近として取り込みます。
+     */
+    const restoreParallax = () => {
+      if (!parallaxActive) return
+      camera.clearViewOffset()
+      camera.position.copy(parallaxRest)
+      camera.quaternion.copy(parallaxRestQuaternion)
+      parallaxActive = false
+    }
+    const applyParallax = (delta: number) => {
+      const face = parallaxEnabledRef.current ? faceFollowRef.current : null
+      if (face) {
+        const eye = eyeFromFace(face)
+        parallaxX = smoothParallax(parallaxX, eye.x, delta)
+        parallaxY = smoothParallax(parallaxY, eye.y, delta)
+        parallaxDistance = smoothParallax(parallaxDistance, eye.distance, delta)
+        parallaxHasFace = true
+      } else if (!parallaxEnabledRef.current) {
+        parallaxX = smoothParallax(parallaxX, 0, delta)
+        parallaxY = smoothParallax(parallaxY, 0, delta)
+        parallaxDistance = smoothParallax(parallaxDistance, 0.9, delta)
+        if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005) parallaxHasFace = false
+      }
+      controls.enableZoom = !parallaxEnabledRef.current
+      if (Math.abs(parallaxX) < 0.0005 && Math.abs(parallaxY) < 0.0005) return
+      const width = renderer.domElement.clientWidth
+      const height = renderer.domElement.clientHeight
+      if (!(width >= 1) || !(height >= 1)) return
+      const glassDistance = camera.position.distanceTo(controls.target)
+      const shift = glassCameraShift(
+        { x: parallaxX, y: parallaxY, distance: parallaxDistance },
+        glassDistance,
+      )
+      if (!shift) return
+      const view = controls.target.clone().sub(camera.position)
+      if (view.lengthSq() < 1e-8) return
+      view.normalize()
+      parallaxRight.crossVectors(view, camera.up)
+      if (parallaxRight.lengthSq() < 1e-8) return
+      parallaxRight.normalize()
+      parallaxUp.crossVectors(parallaxRight, view).normalize()
+      const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+      const pixelsPerWorld = height / (glassDistance * halfHeight * 2)
+      parallaxOffset.copy(parallaxRight).multiplyScalar(shift.x)
+      parallaxOffset.addScaledVector(parallaxUp, shift.y)
+      parallaxRest.copy(camera.position)
+      parallaxRestQuaternion.copy(camera.quaternion)
+      camera.position.copy(parallaxRest).add(parallaxOffset)
+      camera.lookAt(controls.target)
+      camera.setViewOffset(
+        width,
+        height,
+        shift.windowX * pixelsPerWorld,
+        -shift.windowY * pixelsPerWorld,
+        width,
+        height,
+      )
+      camera.updateProjectionMatrix()
+      parallaxActive = true
+    }
 
     let vrm: VRM | null = null
     let runtime: VrmRuntime | null = null
@@ -702,10 +810,76 @@ export default function VrmStage({
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.8)
     keyLight.position.set(1, 1, 1).normalize()
     scene.add(keyLight)
+    const backgroundRoot = new THREE.Group()
+    scene.add(backgroundRoot)
 
     let frame = 0
     let disposed = false
     const clock = new THREE.Clock()
+    let backgroundModel: THREE.Group | null = null
+    let backgroundModelUrl: string | null = null
+    let backgroundRequest = 0
+    let backgroundBaseScale = 1
+    let backgroundBaseYaw = 0
+    const backgroundBasePosition = new THREE.Vector3()
+
+    /** 床合わせ済みの部屋へ、スライダーの位置、回転、倍率だけを毎フレーム掛けます。 */
+    const applyBackgroundDrag = () => {
+      if (!backgroundModel) return
+      const drag = backgroundDragRef.current
+      backgroundModel.rotation.y = backgroundBaseYaw + drag.yaw
+      backgroundModel.scale.setScalar(backgroundBaseScale * drag.scale)
+      backgroundModel.position.set(
+        backgroundBasePosition.x + drag.position.x,
+        backgroundBasePosition.y + drag.position.y,
+        backgroundBasePosition.z + drag.position.z,
+      )
+    }
+
+    /** 読み込み時と回転の変化だけ床を測り直し、位置と倍率は毎フレームで足します。 */
+    const placeLoadedBackground = () => {
+      if (!backgroundModel) return
+      placeBackgroundRoom(backgroundModel, { x: 0, y: 0, z: 0 }, 1, backgroundDragRef.current.yaw)
+      backgroundBaseScale = backgroundModel.scale.x
+      backgroundBaseYaw = backgroundModel.rotation.y - backgroundDragRef.current.yaw
+      backgroundBasePosition.copy(backgroundModel.position)
+      applyBackgroundDrag()
+    }
+    backgroundPlaceRef.current = placeLoadedBackground
+
+    /** 画像背景とは別に、同じ照明の中へglTFの部屋を一度だけ置きます。 */
+    const showBackgroundModel = (url: string | null) => {
+      if (url && url === backgroundModelUrl && backgroundModel) {
+        placeLoadedBackground()
+        return
+      }
+      const request = ++backgroundRequest
+      backgroundModelUrl = url
+      backgroundModel?.removeFromParent()
+      if (backgroundModel) {
+        backgroundModel.traverse((object) => {
+          const mesh = object as THREE.Mesh
+          mesh.geometry?.dispose()
+          const materials = mesh.material
+          const list = Array.isArray(materials) ? materials : materials ? [materials] : []
+          for (const material of list) {
+            const textured = material as THREE.MeshStandardMaterial
+            textured.map?.dispose()
+            material.dispose()
+          }
+        })
+      }
+      backgroundModel = null
+      if (!url) return
+      new GLTFLoader().load(url, (gltf) => {
+        if (disposed || request !== backgroundRequest) return
+        backgroundRoot.add(gltf.scene)
+        backgroundModel = gltf.scene
+        placeLoadedBackground()
+      })
+    }
+    showBackgroundModel(backgroundKind === 'model' ? backgroundUrl : null)
+    backgroundModelUrlRef.current = showBackgroundModel
 
     // URLが空になった場合も、以前のモデルで表示した進捗やエラーを残さないよう初期化します。
     setLoadProgress(vrmUrl ? 0 : null)
@@ -840,7 +1014,10 @@ export default function VrmStage({
       }
       castOffControllerRef.current?.update(delta)
       controls.update()
+      applyParallax(delta)
+      applyBackgroundDrag()
       renderer.render(scene, camera)
+      restoreParallax()
     }
     animate()
 
@@ -872,6 +1049,7 @@ export default function VrmStage({
       fitCameraRef.current = () => undefined
       setCameraReady(false)
       renderer.domElement.removeEventListener('contextmenu', preventContextMenu)
+      renderer.domElement.removeEventListener('wheel', handleParallaxWheel, true)
       controls.removeEventListener('end', publishCamera)
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown)
       renderer.domElement.removeEventListener('pointermove', handlePointerMove)
@@ -888,6 +1066,10 @@ export default function VrmStage({
     }
   }, [vrmUrl, vrmModelKey, castOffEnabled])
 
+  useEffect(() => {
+    backgroundModelUrlRef.current(backgroundKind === 'model' ? backgroundUrl : null)
+  }, [backgroundKind, backgroundUrl])
+
   return (
     <div
       className={`vrm-stage${effectiveTouchMode ? ' touch-active' : ''}${touchInteraction.edit_hitboxes ? ' hitbox-editing' : ''}${localMotionDragActive ? ' motion-drop-active' : ''}`}
@@ -901,7 +1083,7 @@ export default function VrmStage({
         className="vrm-background"
         aria-hidden="true"
         style={{
-          backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : undefined,
+          backgroundImage: backgroundKind === 'image' && backgroundUrl ? `url("${backgroundUrl}")` : undefined,
           backgroundSize: backgroundFit,
         }}
       />

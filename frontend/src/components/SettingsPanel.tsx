@@ -38,15 +38,19 @@ interface Props {
   gazeJobFound: boolean | null
   faceFollow: boolean
   faceFollowStatus: string
+  parallax: boolean
   detectEase: boolean
   gazeMessageSync: boolean
   onGazeEnabled: (enabled: boolean) => void
   onFaceFollow: (enabled: boolean) => void
+  onParallax: (enabled: boolean) => void
   onDetectEase: (enabled: boolean) => void
   onGazeMessageSync: (enabled: boolean) => void
   onGazeEnroll: () => void
   onGazeClear: () => void
   onChange: (changes: UiSettingsOverrides) => void
+  onPreview?: (changes: UiSettingsOverrides) => void
+  onCommit?: () => void
   onReloadBackgrounds: () => void
   onResetBrowser: () => void
   onSaveDefaults: () => void
@@ -69,15 +73,19 @@ export default function SettingsPanel({
   gazeJobFound,
   faceFollow,
   faceFollowStatus,
+  parallax,
   detectEase,
   gazeMessageSync,
   onGazeEnabled,
   onFaceFollow,
+  onParallax,
   onDetectEase,
   onGazeMessageSync,
   onGazeEnroll,
   onGazeClear,
   onChange,
+  onPreview,
+  onCommit,
   onReloadBackgrounds,
   onResetBrowser,
   onSaveDefaults,
@@ -130,21 +138,97 @@ export default function SettingsPanel({
               ))}
             </select>
           </label>
-          <label className="settings-select">
-            <span>{t('settings.background.fit')}</span>
-            <select
-              value={settings.background.fit}
-              onChange={(event) => onChange({
-                background: {
-                  ...settings.background,
-                  fit: event.target.value === 'contain' ? 'contain' : 'cover',
-                },
-              })}
-            >
-              <option value="cover">{t('settings.background.cover')}</option>
-              <option value="contain">{t('settings.background.contain')}</option>
-            </select>
-          </label>
+          {backgrounds.some((background) => background.file === settings.background.file && background.kind === 'model') ? (
+            <div className="settings-room-placement">
+              {(['x', 'z', 'y'] as const).map((axis) => (
+                <label className="settings-range" key={axis}>
+                  <span>
+                    <strong>{t(`settings.background.${axis === 'x' ? 'side' : axis === 'y' ? 'height' : 'depth'}`)}</strong>
+                    <output>{settings.background.position[axis].toFixed(2)} m</output>
+                  </span>
+                  <input
+                    type="range"
+                    min="-5"
+                    max="5"
+                    step="0.01"
+                    value={settings.background.position[axis]}
+                    onChange={(event) => (onPreview ?? onChange)({
+                      background: {
+                        ...settings.background,
+                        position: {
+                          ...settings.background.position,
+                          [axis]: Number(event.target.value),
+                        },
+                      },
+                    })}
+                    onPointerUp={onCommit}
+                    onKeyUp={onCommit}
+                    onBlur={onCommit}
+                  />
+                </label>
+              ))}
+              <label className="settings-range">
+                <span>
+                  <strong>{t('settings.background.rotation')}</strong>
+                  <output>{Math.round(settings.background.yaw * 180 / Math.PI)}°</output>
+                </span>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={5}
+                  value={Math.round(settings.background.yaw * 180 / Math.PI)}
+                  onChange={(event) => (onPreview ?? onChange)({
+                    background: {
+                      ...settings.background,
+                      yaw: Number(event.target.value) * Math.PI / 180,
+                    },
+                  })}
+                  onPointerUp={onCommit}
+                  onKeyUp={onCommit}
+                  onBlur={onCommit}
+                />
+              </label>
+              <label className="settings-range">
+                <span>
+                  <strong>{t('settings.background.scale')}</strong>
+                  <output>{Math.round(settings.background.scale * 100)}%</output>
+                </span>
+                <input
+                  type="range"
+                  min="0.2"
+                  max="3"
+                  step="0.05"
+                  value={settings.background.scale}
+                  onChange={(event) => (onPreview ?? onChange)({
+                    background: {
+                      ...settings.background,
+                      scale: Number(event.target.value),
+                    },
+                  })}
+                  onPointerUp={onCommit}
+                  onKeyUp={onCommit}
+                  onBlur={onCommit}
+                />
+              </label>
+            </div>
+          ) : (
+            <label className="settings-select">
+              <span>{t('settings.background.fit')}</span>
+              <select
+                value={settings.background.fit}
+                onChange={(event) => onChange({
+                  background: {
+                    ...settings.background,
+                    fit: event.target.value === 'contain' ? 'contain' : 'cover',
+                  },
+                })}
+              >
+                <option value="cover">{t('settings.background.cover')}</option>
+                <option value="contain">{t('settings.background.contain')}</option>
+              </select>
+            </label>
+          )}
           <div className="settings-row-actions">
             <button type="button" disabled={backgroundsLoading} onClick={onReloadBackgrounds}>
               {backgroundsLoading ? t('settings.background.loading') : t('settings.background.reload')}
@@ -380,6 +464,18 @@ export default function SettingsPanel({
               </span>
             </label>
             {faceFollow && <small className="gaze-setting-status">{t('settings.face.status', { status: translateMessage(faceFollowStatus) })}</small>}
+
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={parallax}
+                onChange={(event) => onParallax(event.target.checked)}
+              />
+              <span>
+                <strong>{t('settings.parallax.enabled')}</strong>
+                <small>{t('settings.parallax.description')}</small>
+              </span>
+            </label>
 
             <label className="settings-toggle">
               <input

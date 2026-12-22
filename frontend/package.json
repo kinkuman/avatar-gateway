@@ -9,6 +9,7 @@
     "preview": "vite preview --config vite.config.ts --host 127.0.0.1"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3",
     "@pixiv/three-vrm": "^3.4.4",
     "@pixiv/three-vrm-animation": "^3.5.5",
     "@vladmandic/face-api": "^1.7.15",

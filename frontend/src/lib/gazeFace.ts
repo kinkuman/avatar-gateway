@@ -12,13 +12,15 @@ export interface GazeEnrollment {
 export interface GazeSettings {
   enabled: boolean
   faceFollow: boolean
+  /** 顔の位置に合わせて、画面を見る視点を左右・上下・前後へずらします。 */
+  parallax: boolean
   detectEase: boolean
   gazeMessageSync: boolean
   enrollment: GazeEnrollment | null
 }
 
 function defaultGazeSettings(): GazeSettings {
-  return { enabled: false, faceFollow: false, detectEase: false, gazeMessageSync: true, enrollment: null }
+  return { enabled: false, faceFollow: false, parallax: false, detectEase: false, gazeMessageSync: true, enrollment: null }
 }
 
 interface Point {
@@ -40,6 +42,7 @@ export function readGazeSettings(storage: Storage): GazeSettings {
     return {
       enabled: parsed.enabled === true,
       faceFollow: parsed.faceFollow === true,
+      parallax: parsed.parallax === true,
       detectEase: parsed.detectEase === true,
       gazeMessageSync: parsed.gazeMessageSync !== false,
       enrollment: readEnrollment(parsed.enrollment),

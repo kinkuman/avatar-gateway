@@ -8,8 +8,15 @@
   "approval_prompt": "承認をお願いします",
   "camera": null,
   "background": {
-    "file": null,
-    "fit": "cover"
+    "file": "scene.glb",
+    "fit": "cover",
+    "position": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "scale": 1.0,
+    "yaw": 0.0
   },
   "touch_interaction": {
     "extended_regions_enabled": false,
