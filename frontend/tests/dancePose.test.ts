@@ -50,11 +50,13 @@ test('applyDanceDelta weight 1 equals base premultiplied local euler', () => {
   assert.ok(Math.abs(node.quaternion.dot(expected) - 1) < 1e-9)
 })
 
-test('applyDanceDelta weight 0 keeps base rotation', () => {
+test('applyDanceDelta weight 0 keeps node current rotation (idle passthrough)', () => {
   const base = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, 0.2, 0.3, 'ZYX'))
-  const node = { quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(9, 9, 9, 'ZYX')) }
+  // 合成元はノード現在値(待機姿勢)なので、weight 0では現在値がそのまま残る。baseではない。
+  const current = new THREE.Quaternion().setFromEuler(new THREE.Euler(9, 9, 9, 'ZYX'))
+  const node = { quaternion: current.clone() }
   applyDanceDelta(node, base, -1, 0.2, 0.3, 0.4, 0)
-  assert.ok(Math.abs(node.quaternion.dot(base) - 1) < 1e-9)
+  assert.ok(Math.abs(node.quaternion.dot(current) - 1) < 1e-9)
 })
 
 test('applyDanceDelta partial weight stays between base and target', () => {

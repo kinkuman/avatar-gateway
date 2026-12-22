@@ -153,7 +153,8 @@ def _client():
     import httpx
 
     transport = httpx.ASGITransport(app=main_module.app)
-    return httpx.AsyncClient(transport=transport, base_url="http://test")
+    # LAN_MODE有効時のTrustedHostMiddlewareを通すため、許可リスト内のHostで叩く(test_ui_settingsと同じ流儀)。
+    return httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
 
 
 @pytest.mark.asyncio
