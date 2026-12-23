@@ -92,3 +92,38 @@ test('下を向いた床は上へ直し、足元の原点へ合わせる', () =>
   assert.ok(Math.abs(box.getCenter(new THREE.Vector3()).x) < 0.001)
   assert.equal(floorFacesUp(room), true)
 })
+
+test('20万頂点の部屋も数秒で置く(O(N²)回帰防止)', () => {
+  const group = new THREE.Group()
+  const addGrid = (y: number, n: number, span: number, facesUp: boolean) => {
+    const position: number[] = []
+    for (let iz = 0; iz < n; iz += 1) {
+      for (let ix = 0; ix < n; ix += 1) {
+        position.push((ix / (n - 1)) * 2 * span - span, y, (iz / (n - 1)) * 2 * span - span)
+      }
+    }
+    const index: number[] = []
+    for (let iz = 0; iz < n - 1; iz += 1) {
+      for (let ix = 0; ix < n - 1; ix += 1) {
+        const a = iz * n + ix
+        const b = a + 1
+        const c = a + n
+        const d = a + n + 1
+        if (facesUp) index.push(a, c, b, b, c, d)
+        else index.push(a, b, c, b, d, c)
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    geometry.setIndex(index)
+    group.add(new THREE.Mesh(geometry))
+  }
+  addGrid(0, 450, 2, true) // 床: 202,500頂点
+  addGrid(2.6, 60, 2, false) // 天井
+  const started = performance.now()
+  placeBackgroundRoom(group)
+  const elapsed = performance.now() - started
+  const box = new THREE.Box3().setFromObject(group)
+  assert.ok(Math.abs(box.min.y) < 0.001)
+  assert.ok(elapsed < 2000, `配置に${Math.round(elapsed)}msかかった`)
+})

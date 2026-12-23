@@ -31,16 +31,34 @@ function floorFacesUp(model: THREE.Object3D): boolean {
     }
   })
   if (points.length === 0 || faces.length === 0) return true
-  const low = Math.min(...points)
-  const high = Math.max(...points)
-  const band = Math.max(high - low, 1e-6) / 40
-  let bestY = low
-  let bestCount = -1
+  let low = Infinity
+  let high = -Infinity
   for (const y of points) {
-    const count = points.filter((other) => Math.abs(other - y) <= band).length
-    if (count > bestCount) {
-      bestCount = count
+    if (y < low) low = y
+    if (y > high) high = y
+  }
+  const band = Math.max(high - low, 1e-6) / 40
+  // 混み合う高さの帯を、整列+スライディング窓で求める(頂点ごと全走査のO(N²)避け)。
+  const sorted = Float64Array.from(points).sort()
+  const counts = new Map<number, number>()
+  let maxCount = -1
+  let lo = 0
+  let hi = 0
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i + 1 < sorted.length && sorted[i + 1] === sorted[i]) continue
+    if (hi < i) hi = i
+    while (hi + 1 < sorted.length && sorted[hi + 1] - sorted[i] <= band) hi += 1
+    while (sorted[i] - sorted[lo] > band) lo += 1
+    const count = hi - lo + 1
+    counts.set(sorted[i], count)
+    if (count > maxCount) maxCount = count
+  }
+  // 同点のときは元の走査順(最初の頂点)を優先する。
+  let bestY = low
+  for (const y of points) {
+    if (counts.get(y) === maxCount) {
       bestY = y
+      break
     }
   }
   const facing = faces
