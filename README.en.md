@@ -4,6 +4,8 @@
 
 [日本語](README.md)
 
+**[What’s New and How to Use It](WHATS_NEW.en.md)**
+
 Avatar Gateway is a local conversation application that presents replies from HermesAgent through a VRM avatar, facial expressions, lip sync, and optional speech. The initial release focuses on conversations between one person and one AI in Firefox or a Chromium-based browser. It is distributed as source code for users who can install and operate Hermes Agent and its related services.
 
 > **Before you start:** What Avatar Gateway can do depends on the LLM you use and the capabilities of Hermes Agent. Using Avatar Gateway does not enable tasks that Hermes Agent itself cannot perform. The models used for verification were `Gemma4 26B A4B` and `Qwen3.8-Flash-Next`. Basic conversations and avatar behavior were verified with Gemma4, though tool calls were not always reliable. In our tests, `Qwen3.8-Flash-Next` performed very well as an agent.
@@ -64,6 +66,7 @@ The application interface supports Japanese and English. Japanese is the default
     - [Use Another Hermes Profile (Optional)](#use-another-hermes-profile-optional)
     - [Adding a Translation](#adding-a-translation)
     - [Start the Development Frontend (Optional)](#start-the-development-frontend-optional)
+    - [Dance](#dance-just-for-fun)
 - [Troubleshooting](#troubleshooting)
     - [Cannot Connect to Hermes](#cannot-connect-to-hermes)
     - [Invalid host header in the Browser](#invalid-host-header-in-the-browser)
@@ -104,6 +107,9 @@ The application interface supports Japanese and English. Japanese is the default
 - [LLM model selection](#switching-the-llm-model-optional)
 - [Japanese and English interface](#changing-the-display-language)
 - [Screen sharing and image attachments](#screen-sharing-and-image-attachments-optional)
+- [Parallax view](#face-and-gaze-detection)
+- [3D backgrounds](#background-images)
+- [Dance](#dance-just-for-fun)
 
 ## Requirements
 
@@ -143,6 +149,8 @@ Most users can continue with the default Profile. To use another Profile, see [U
 
 ## 2. Prepare the Frontend
 
+You may need to repeat this step after updating Avatar Gateway.
+
 The first time you set up Avatar Gateway, install the frontend dependencies and build the browser application:
 
 ```bash
@@ -155,6 +163,8 @@ cd ..
 The build is written to `frontend/dist`, and the backend serves it from the same address as the API. After updating the frontend source code, run `npm run build` again from the `frontend` directory before restarting the backend.
 
 ## 3. Start the Backend
+
+You may need to repeat this step after updating Avatar Gateway.
 
 ```bash
 cd backend
@@ -329,17 +339,28 @@ Avatar Gateway includes square backgrounds intended to place a VRM near the cent
 - `fantasy-sky-room.png`: fantasy sky and clouds
 - `green-screen.png`: solid `#00ff00` green screen for compositing
 
-The bundled backgrounds, like the bundled VRMA files, are CC0. See the [Bundled Asset Licenses](ASSET_LICENSES.en.md).
+Avatar Gateway also includes three rooms modeled in 3D. Turn on [parallax view](#face-and-gaze-detection) and move your head sideways to see past furniture, as if you were looking through a window.
 
-Place personal PNG, JPEG, or WebP files under:
+![Avatar in a 3D room](docs/images/3dwallpaper.png)
+
+- `cozy-streaming-room.glb` — a cozy streaming room
+- `japanese-tatami-room.glb` — a Japanese room with tatami mats
+- `fantasy-sky-room.glb` — a room floating in the sky
+
+The bundled background images, GLB models, and VRMA files are available under CC0. See the [Bundled Asset Licenses](ASSET_LICENSES.en.md).
+
+To add your own background, copy a PNG, JPEG, WebP, or GLB file into this project folder.
 
 ```text
 local-assets/backgrounds/
 ```
 
-No backend restart is required. In Settings, select `Reload image list`, then choose a filename under `Background`. `Fill screen` fills the screen without margins, while `Fit entire image` shows the entire image without cropping. Select `No background` to return to the standard dark gradient.
+In Settings, open `Background`, select `Reload image list`, then choose a file under `Image`. You can leave the backend running. Select `No background` to restore the default dark gradient.
 
-A local image with the same filename as a bundled background replaces it without modifying the product file. To use your image in another installation, place a file with the same name there too. Background images cannot be uploaded from the browser.
+- **Images** — Use `Fill screen` to avoid margins or `Fit entire image` to avoid cropping.
+- **3D backgrounds** — Choose the file ending in `.glb`. Adjust `Height` to align the floor with the avatar’s feet. Use `Side` and `Depth` to position the room, then `Size` and `Rotation` to scale and turn it.
+
+A local file with the same filename as a bundled background replaces it without modifying the product file. To use your background in another installation, place a file with the same name there too. Background files cannot be uploaded from the browser.
 
 ### Adjusting Audio
 
@@ -404,9 +425,10 @@ If `Skill list API error: 502` appears, see [the troubleshooting steps](#skill-l
 
 ![Camera access permission](docs/images/camera_allow.png)
 
-In Settings, open `Face and gaze detection` to enable webcam features. `Speak when you look at the camera` and `Follow face position` are off by default. Allow camera access when your browser asks.
+In Settings, open `Face and gaze detection` to enable webcam features. `Speak when you look at the camera`, `Follow face position`, and `Parallax view from face position` are off by default. Allow camera access when your browser asks.
 
 - **Follow face position**: Turns the avatar's eyes and face toward a face in the webcam image. If a face is registered, only that person is followed. Otherwise, the largest visible face is followed. This feature alone requires no additional Hermes setup.
+- **Parallax view from face position** — Turn this on together with `Follow face position`. The view follows your head as you move left, right, up, down, forward, or back. Try a [3D background](#background-images) to see how the avatar and the room line up from different angles. Face registration is optional. Turn off parallax to zoom manually.
 - **Speak when you look at the camera**: Select `Register face` to register your face, then enable this option. When the registered face turns toward the camera, the avatar reads prepared messages aloud. If there is no message to read, it performs a short gesture.
 - **Improve face detection visibility**: Use this when faces are difficult to detect in low light. It adjusts the brightness and other detection settings for the image used for detection.
 - **Sync gaze-triggered speech to messages**: Sends the spoken content to Hermes together with your next message so the conversation can continue from it.
@@ -898,6 +920,23 @@ npm run dev
 
 In this case, open `http://127.0.0.1:5173`. Keep the backend running on port 8000 as well.
 
+### Dance (Just for Fun)
+
+![Avatar dancing with playback controls](docs/images/dance.png)
+
+The avatar dances to the beat and changes its moves as the music builds or quiets down. You don't need to choreograph each song.
+
+1. Drag one music file from your computer onto the avatar area in your browser.
+2. While the track is being analyzed, you'll see `Preparing… just a moment` in the lower left.
+3. When you see `Track ready`, select `Play`. Drag the slider to jump to any point in the song.
+4. Select `Stop` to stop the dance or `Remove track` to close the controls.
+
+You can use MP3, WAV, M4A, OGG, FLAC, and AAC files. The default limits are 50 MiB and 10 minutes per track.
+
+Avatar Gateway sends the file to its backend for analysis. The server saves the audio and analysis results in `runtime/dance/tracks/` for reuse. Selecting `Remove track` leaves those files on the server.
+
+For now, only the avatar responds to the music. The dance feature has no LLM integration.
+
 ## Troubleshooting
 
 ![Troubleshooting](docs/images/qanda.png)
@@ -1059,7 +1098,7 @@ Start the first playback by sending a message from the screen so the browser can
 
 - Only the backend reads Hermes and Style-Bert-VITS2 credentials.
 - The default server listens only on `127.0.0.1` and is not exposed to the LAN.
-- Product assets are served only from `assets/`. User assets are served only when explicitly placed under this project’s `local-assets/`.
+- Bundled VRM models, VRMA files, background images, and GLB backgrounds are served only from `assets/`. User assets are served only when explicitly placed under this project’s `local-assets/`.
 - Generated images are served only after they are copied from an official Hermes `image_generate` result into `runtime/images/`.
 - LAN mode requires an explicit allowed-host list. Basic authentication is optional for environments that need it.
 - The backend refuses an external listening address unless LAN mode is explicitly enabled.
@@ -1082,7 +1121,7 @@ Each project remains subject to its own license. See the [Third-Party Software N
 ## Licenses
 
 - Avatar Gateway source code: [MIT License](LICENSE)
-- Bundled VRMA files and background images: [CC0 1.0](ASSET_LICENSES.en.md)
+- Bundled VRMA files, background images, and GLB backgrounds: [CC0 1.0](ASSET_LICENSES.en.md)
 - `はむ子.vrm`: [VRM model-specific terms of use](docs/character_model_license.md), currently available in Japanese
 
 Models, motions, and images added under `local-assets/` remain subject to the terms set by their respective creators.

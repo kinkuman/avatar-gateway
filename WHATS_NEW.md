@@ -1,6 +1,6 @@
 # Avatar Gateway の新機能
 
-[READMEに戻る](README.md)
+[English](WHATS_NEW.en.md) · [READMEに戻る](README.md)
 
 ## 疑似立体視
 
