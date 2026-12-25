@@ -339,12 +339,14 @@ Avatar Gateway includes square backgrounds intended to place a VRM near the cent
 - `fantasy-sky-room.png`: fantasy sky and clouds
 - `green-screen.png`: solid `#00ff00` green screen for compositing
 
-Avatar Gateway also includes three rooms modeled in 3D. Turn on [parallax view](#face-and-gaze-detection) and move your head sideways to see past furniture, as if you were looking through a window.
+Avatar Gateway also includes five rooms modeled in 3D. Turn on [parallax view](#face-and-gaze-detection) and move your head sideways to see past furniture, as if you were looking through a window.
 
 ![Avatar in a 3D room](docs/images/3dwallpaper.png)
 
 - `cozy-streaming-room.glb` — a cozy streaming room
 - `japanese-tatami-room.glb` — a Japanese room with tatami mats
+- `classic-library-room.glb` — a classic library with bookshelves and warm lighting
+- `cyber-neon-room.glb` — a near-future room lit by blue-purple neon
 - `fantasy-sky-room.glb` — a room floating in the sky
 
 The bundled background images, GLB models, and VRMA files are available under CC0. See the [Bundled Asset Licenses](ASSET_LICENSES.en.md).

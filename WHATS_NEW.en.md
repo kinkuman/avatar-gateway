@@ -16,12 +16,14 @@ To zoom manually again, turn off `Parallax view from face position`. Leave `Foll
 
 ![Avatar in a 3D room](docs/images/3dwallpaper.png)
 
-Avatar Gateway includes three rooms modeled in 3D. You can use them even with parallax turned off.
+Avatar Gateway includes five rooms modeled in 3D. You can use them even with parallax turned off.
 
 1. Open `Background` in Settings.
 2. Under `Image`, choose one of the files below. Each room also has a flat image with the same name, so look for the `.glb` extension.
    - `cozy-streaming-room.glb` — a cozy streaming room
    - `japanese-tatami-room.glb` — a Japanese room with tatami mats
+   - `classic-library-room.glb` — a classic library with bookshelves and warm lighting
+   - `cyber-neon-room.glb` — a near-future room lit by blue-purple neon
    - `fantasy-sky-room.glb` — a room floating in the sky
 3. Adjust `Height` until the floor lines up with the avatar's feet. Use `Side` and `Depth` to position the room, then `Size` and `Rotation` to scale and turn it.
 

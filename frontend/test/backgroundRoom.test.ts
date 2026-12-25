@@ -93,6 +93,53 @@ test('下を向いた床は上へ直し、足元の原点へ合わせる', () =>
   assert.equal(floorFacesUp(room), true)
 })
 
+/** 床は疎で天井が密な閉じた部屋(図書館GLBの実測形状)。 */
+function denseCeilingRoom(): THREE.Group {
+  const group = new THREE.Group()
+  // 床: y=0、上向き法線、疎な4頂点。
+  const floor = new THREE.BufferGeometry()
+  floor.setAttribute('position', new THREE.Float32BufferAttribute([-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2], 3))
+  floor.setIndex([0, 2, 1, 0, 3, 2])
+  group.add(new THREE.Mesh(floor))
+  // 天井: y=2.8、内側は下向き法線、格子で密(最密の帯が床ではなく天井になる)。
+  const n = 260
+  const position: number[] = []
+  for (let iz = 0; iz < n; iz += 1) {
+    for (let ix = 0; ix < n; ix += 1) position.push((ix / (n - 1)) * 4 - 2, 2.8, (iz / (n - 1)) * 4 - 2)
+  }
+  const index: number[] = []
+  for (let iz = 0; iz < n - 1; iz += 1) {
+    for (let ix = 0; ix < n - 1; ix += 1) {
+      const a = iz * n + ix
+      const b = a + 1
+      const c = a + n
+      const d = a + n + 1
+      index.push(a, b, c, b, d, c) // 下向き(内側)法線
+    }
+  }
+  const ceiling = new THREE.BufferGeometry()
+  ceiling.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  ceiling.setIndex(index)
+  group.add(new THREE.Mesh(ceiling))
+  return group
+}
+
+test('最密の帯が下向き天井の部屋は反転させない(図書館GLB回帰)', () => {
+  const room = denseCeilingRoom()
+  placeBackgroundRoom(room)
+  const box = new THREE.Box3().setFromObject(room)
+  assert.ok(Math.abs(box.min.y) < 0.001)
+  assert.ok(Math.abs(box.max.y - 2.8) < 0.001)
+  const floor = room.children[0] as THREE.Mesh
+  floor.updateWorldMatrix(true, true)
+  const position = floor.geometry.getAttribute('position')
+  const index = floor.geometry.index!
+  const a = new THREE.Vector3().fromBufferAttribute(position, index.getX(0)).applyMatrix4(floor.matrixWorld)
+  const b = new THREE.Vector3().fromBufferAttribute(position, index.getX(1)).applyMatrix4(floor.matrixWorld)
+  const c = new THREE.Vector3().fromBufferAttribute(position, index.getX(2)).applyMatrix4(floor.matrixWorld)
+  assert.ok(new THREE.Vector3().crossVectors(b.sub(a), c.sub(a)).y > 0)
+})
+
 test('20万頂点の部屋も数秒で置く(O(N²)回帰防止)', () => {
   const group = new THREE.Group()
   const addGrid = (y: number, n: number, span: number, facesUp: boolean) => {

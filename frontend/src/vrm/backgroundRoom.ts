@@ -27,7 +27,7 @@ function floorFacesUp(model: THREE.Object3D): boolean {
       normal.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a))
       const area = normal.length()
       if (area === 0 || Math.abs(normal.y) / area < 0.7) continue
-      faces.push([(a.y + b.y + c.y) / 3, normal.y > 0 ? 1 : -1])
+      faces.push([(a.y + b.y + c.y) / 3, normal.y > 0 ? area : -area])
     }
   })
   if (points.length === 0 || faces.length === 0) return true
@@ -61,9 +61,19 @@ function floorFacesUp(model: THREE.Object3D): boolean {
       break
     }
   }
-  const facing = faces
-    .filter(([y]) => Math.abs(y - bestY) <= band)
-    .reduce((total, [, area]) => total + area, 0)
+  const netUp = (center: number) =>
+    faces
+      .filter(([y]) => Math.abs(y - center) <= band)
+      .reduce((total, [, area]) => total + area, 0)
+  const netDown = (center: number) => -netUp(center)
+  // 閉じた部屋では内側法線がすべて内側を向くため、反転モデルと正常モデルは
+  // 単一の帯の法線では区別できない(下端の帯は正常なら床、反転なら天井で、どちらも上向き)。
+  // そこで「床=上向きの下端の帯」と「床=下向きの最上端の帯」の面積を比べる。
+  // 天井下地(梁・装飾)は床より表面積が大きくなり得るので、上回っても負けない程度で
+  // 正常とみなす(図書館GLBの実測: 下端上向き38.9、上端下向き44.5、反転させるのは床が半分未満の時)。
+  // 反転した直方体の閉じた部屋は法線・面積ともに正常と区別不能なので、この判定は開いたモデル(床だけの部屋等)の検出用。
+  if (high - bestY <= band && netUp(low) * 2 >= netDown(high)) return true
+  const facing = netUp(bestY)
   return facing > 0
 }
 

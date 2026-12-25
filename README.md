@@ -333,6 +333,8 @@ Avatar Gatewayには、中央へVRMを配置しやすい正方形の背景画像
 
 - `cozy-streaming-room.glb`：くつろげる配信部屋
 - `japanese-tatami-room.glb`：畳のある和室
+- `classic-library-room.glb`：本棚と暖色照明のクラシックな図書館風部屋
+- `cyber-neon-room.glb`：青紫のネオンが光る近未来の部屋
 - `fantasy-sky-room.glb`：空に浮かぶ幻想的な部屋
 
 同梱の背景画像とGLB形式の背景3Dモデルは、同梱VRMAと同じくCC0で提供します。詳しくは[同梱アセットのライセンス](ASSET_LICENSES.md)を確認してください。
