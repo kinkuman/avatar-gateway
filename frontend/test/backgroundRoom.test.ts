@@ -140,6 +140,54 @@ test('最密の帯が下向き天井の部屋は反転させない(図書館GLB�
   assert.ok(new THREE.Vector3().crossVectors(b.sub(a), c.sub(a)).y > 0)
 })
 
+/** 床は疎で薄い、中間高さに密な吊り装飾があり天井はない部屋(fantasy-sky-room.glbの実測形状)。 */
+function canopiedRoom(): THREE.Group {
+  const group = new THREE.Group()
+  // 床: y=0、上向き法線、占有面積いっぱいの薄いスラブ(大理石床)。
+  const floor = new THREE.BufferGeometry()
+  floor.setAttribute('position', new THREE.Float32BufferAttribute([-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2], 3))
+  floor.setIndex([0, 2, 1, 0, 3, 2])
+  group.add(new THREE.Mesh(floor))
+  // 吊り装飾: y≈4.5に密な格子。法線は下向きだが面積は占有面積の2割未満で、床でも天井でもない。
+  const n = 180
+  const position: number[] = []
+  for (let iz = 0; iz < n; iz += 1) {
+    for (let ix = 0; ix < n; ix += 1) position.push((ix / (n - 1)) * 3.2 - 1.6, 4.5 + ((ix + iz) % 2) * 0.1, (iz / (n - 1)) * 3.2 - 1.6)
+  }
+  const index: number[] = []
+  for (let iz = 0; iz < n - 1; iz += 1) {
+    for (let ix = 0; ix < n - 1; ix += 1) {
+      const a = iz * n + ix
+      const b = a + 1
+      const c = a + n
+      const d = a + n + 1
+      index.push(a, b, c, b, d, c) // 下向き法線(最密の帯だが面積は小さい)
+    }
+  }
+  const drapery = new THREE.BufferGeometry()
+  drapery.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+  drapery.setIndex(index)
+  group.add(new THREE.Mesh(drapery))
+  return group
+}
+
+test('最密の帯が吊り装飾の部屋は床スラブで向きを決める(fantasy-sky GLB回帰)', () => {
+  const room = canopiedRoom()
+  placeBackgroundRoom(room)
+  const box = new THREE.Box3().setFromObject(room)
+  assert.ok(Math.abs(box.min.y) < 0.001)
+  assert.ok(Math.abs(box.max.y - 4) < 0.001) // 最長辺4.6mは4mへ縮まるが、向きはそのまま
+  const floor = room.children[0] as THREE.Mesh
+  floor.updateWorldMatrix(true, true)
+  const position = floor.geometry.getAttribute('position')
+  const index = floor.geometry.index!
+  const a = new THREE.Vector3().fromBufferAttribute(position, index.getX(0)).applyMatrix4(floor.matrixWorld)
+  const b = new THREE.Vector3().fromBufferAttribute(position, index.getX(1)).applyMatrix4(floor.matrixWorld)
+  const c = new THREE.Vector3().fromBufferAttribute(position, index.getX(2)).applyMatrix4(floor.matrixWorld)
+  assert.ok(a.y < 0.001 && b.y < 0.001 && c.y < 0.001) // 床は足元(y=0)にあり、天井側へ回っていない
+  assert.ok(new THREE.Vector3().crossVectors(b.sub(a), c.sub(a)).y > 0)
+})
+
 test('20万頂点の部屋も数秒で置く(O(N²)回帰防止)', () => {
   const group = new THREE.Group()
   const addGrid = (y: number, n: number, span: number, facesUp: boolean) => {

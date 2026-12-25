@@ -1,10 +1,10 @@
 // glTFの部屋を、アバターの足元へ床を下にして置きます。
 import * as THREE from 'three'
 
-/** 頂点が最も集まる高さを床とみなし、その面が上を向いていれば真です。 */
+/** 下端か上端の全面スラブで床の向きを決め、決まらなければ最密の帯の法線を見る。 */
 function floorFacesUp(model: THREE.Object3D): boolean {
-  const points: number[] = []
-  const faces: Array<[number, number]> = []
+  const points: number[] = [];
+  const faces: Array<[number, number, number, number]> = [];
   const a = new THREE.Vector3()
   const b = new THREE.Vector3()
   const c = new THREE.Vector3()
@@ -27,7 +27,7 @@ function floorFacesUp(model: THREE.Object3D): boolean {
       normal.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a))
       const area = normal.length()
       if (area === 0 || Math.abs(normal.y) / area < 0.7) continue
-      faces.push([(a.y + b.y + c.y) / 3, normal.y > 0 ? area : -area])
+      faces.push([(a.y + b.y + c.y) / 3, normal.y > 0 ? area : -area, normal.y / area, area])
     }
   })
   if (points.length === 0 || faces.length === 0) return true
@@ -38,6 +38,49 @@ function floorFacesUp(model: THREE.Object3D): boolean {
     if (y > high) high = y
   }
   const band = Math.max(high - low, 1e-6) / 40
+  // 最密の帯が床でも天井でもない部屋(天蓋付きのファンタジー部屋など)では、
+  // その帯の法線符号は床の証拠にならない。そこでまず「スラブ」を探す。
+  // 部屋の水平占有面積の半分以上を水平な面で覆う高さの帯があれば、
+  // それは床か天井のどちらかしかない。下端で上向きなら床、上端で下向きなら天井。
+  // (fantasy-sky-room.glbの実測: 下端に大理石床が占有面積の2倍≈全面積で上向き。
+  //  最密の帯は中間高さの吊り装飾で、法線の正味はほぼゼロのくじ引きだった。)
+  const slabBand = Math.max((high - low) / 20, 1e-6)
+  let minX = Infinity
+  let maxX = -Infinity
+  let minZ = Infinity
+  let maxZ = -Infinity
+  model.updateWorldMatrix(true, true)
+  model.traverse((object) => {
+    const mesh = object as THREE.Mesh
+    const position = mesh.geometry?.getAttribute('position')
+    if (!mesh.isMesh || !position) return
+    const v = new THREE.Vector3()
+    for (let i = 0; i < position.count; i += 1) {
+      v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+      if (v.x < minX) minX = v.x
+      if (v.x > maxX) maxX = v.x
+      if (v.z < minZ) minZ = v.z
+      if (v.z > maxZ) maxZ = v.z
+    }
+  })
+  // 水平面の面積はnormal.length()が三角形の実面積の2倍なので、占有面積の比較も2倍で揃える。
+  const coverage = (center: number, up: boolean) => {
+    let area = 0
+    for (const [y, signed, unitY] of faces) {
+      if (Math.abs(y - center) > slabBand / 2) continue
+      if (up ? unitY > 0 : unitY < 0) area += Math.abs(signed)
+    }
+    return area / (2 * Math.max(maxX - minX, maxZ - minZ, 1e-6) ** 2)
+  }
+  const slabNet = (center: number) => {
+    let total = 0
+    for (const [y, signed] of faces) {
+      if (Math.abs(y - center) <= slabBand / 2) total += signed
+    }
+    return total
+  }
+  if (coverage(low + slabBand / 2, true) >= 0.5 && slabNet(low + slabBand / 2) > 0) return true
+  if (coverage(high - slabBand / 2, false) >= 0.5 && slabNet(high - slabBand / 2) < 0) return false
   // 混み合う高さの帯を、整列+スライディング窓で求める(頂点ごと全走査のO(N²)避け)。
   const sorted = Float64Array.from(points).sort()
   const counts = new Map<number, number>()
