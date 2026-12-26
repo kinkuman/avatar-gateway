@@ -6,7 +6,19 @@
 
 **[新機能と使い方を見る（What's New）](WHATS_NEW.md)**
 
-Avatar Gatewayは、HermesAgentの返答をVRMアバターの表情・口パク・音声とともに届けるローカル会話アプリです。初期版は、人間と1体のAIがFirefoxまたはChromium系ブラウザで会話する用途に絞っています。Hermes Agentと周辺サービスを自分で導入・運用できる利用者を対象に、ソースコードで配布します。
+**Avatar Gatewayは、AIエージェントのための「着ぐるみ」のようなアプリケーションです。**
+
+中に入るのは、あなたが普段使っているHermes Agent。お気に入りのVRMアバターと声を用意すれば、いつものAIエージェントが、表情や仕草を交えながらあなたと会話します。
+
+会話はもちろん、作業の依頼や画面の共有、実行承認など、AIエージェントとしての機能も利用できます。
+
+ローカルLLMやクラウドLLM、音声認識（STT）、音声合成（TTS）を、利用環境に合わせて組み合わせることができます。
+
+![システム概要図。Avatar GatewayがユーザーとHermes Agentをつなぎ、Hermes AgentがLLMを利用します。音声認識と音声合成は任意です。](docs/images/system-overview.svg)
+
+ブラウザでメッセージを送ると、Avatar GatewayがHermes Agentに届けます。Hermes Agentは会話の流れを管理し、LLM（大規模言語モデル）を使って返答を作ります。必要に応じてツールも実行します。Avatar Gatewayはその返答を、アバターの表情や仕草とともに画面に表示します。
+
+テキストだけで会話を始められます。図の点線で示した[音声認識（STT）](#マイクで話しかける任意)はマイクで話した内容を文字に変換し、[音声合成（TTS）](#読み上げ任意)は返答を読み上げます。片方だけでも使え、それぞれ対応するエンジンやAPIを個別に選べます。
 
 > **利用前の注意：** Avatar Gatewayでできることは、使用するLLMの性能とHermes Agentの能力に依存します。Hermes Agent上で実行できないことが、Avatar Gatewayを経由することで実行できるようになるわけではありません。動作確認に使用したローカルモデルは`Gemma4 26B A4B` と `Qwen3.8-Flash-Next`です。Gemma4は基本的な会話と動作を確認していますが、ツールコールの安定性には少し不安が残ります。`Qwen3.8-Flash-Next` の場合は、かなり優秀なエージェントとして動作します。
 
@@ -17,6 +29,10 @@ Avatar Gatewayは、HermesAgentの返答をVRMアバターの表情・口パク�
 - [現在できること](#現在できること)
     - [追加された機能（時系列）](#追加された機能)
 - [必要なもの](#必要なもの)
+    - [動作環境と構成例](#動作環境と構成例)
+    - [動作確認済みの構成例](#動作確認済みの構成例)
+    - [対応する音声処理](#対応する音声処理)
+    - [Hermes Agentの接続設定](#hermes-agentの接続設定)
 - [1. 初期設定](#1-初期設定)
 - [2. フロントエンドの準備](#2-フロントエンドの準備)
 - [3. バックエンドの起動](#3-バックエンドの起動)
@@ -110,10 +126,53 @@ Avatar Gatewayは、HermesAgentの返答をVRMアバターの表情・口パク�
 
 ## 必要なもの
 
-- Python 3.11以降
-- Node.js 20以降
-- HermesAgent API Server (Hermes Agentに同梱)
+![はむ子がチェックリストを片手に、PCやマイク、スピーカーを紹介する様子](docs/images/hamuko_requirements.png)
+
+- ブラウザで使う端末には、WebGL 2.0が利用できるFirefoxまたはChromium系ブラウザ（Google Chrome、Microsoft Edgeなど）が必要です。
+- Avatar Gatewayを動かすPCには、バックエンド用のPython 3.11以降と、画面のビルド用のNode.js 20以降を用意してください。
+- 会話には、LLMを利用できるように設定したHermes Agentと、同梱のAPI Serverが必要です。
+
 音声サービスや差し替え用VRMは任意です。[任意機能・設定](#任意機能設定)で、使うものだけ準備してください。
+
+### 動作環境と構成例
+
+Avatar Gatewayは1台のPCで使うことも、複数のPCに処理を分けることもできます。必要なメモリやGPU性能は、特にLLMと音声処理をどこで動かすかによって変わります。
+
+| 構成 | 処理の分け方 |
+|---|---|
+| 1台のPCで完結 | ブラウザ、Avatar Gateway、Hermes Agent、LLM、必要な音声処理をすべて同じPCで動かします。各モデルを同時に動かせるだけのメモリが必要です。 |
+| 外部サービスを利用 | Hermes AgentからクラウドLLMを利用すると、手元のPCでLLMを動かす負荷を省けます。音声処理にも外部APIやCPUで動くエンジンを選べば、専用GPUがなくても利用できます。 |
+| 複数のPCに分散 | サーバーでAvatar GatewayとHermes Agentを動かし、[別の端末のブラウザから会話](#lan内の別端末から利用する任意)します。LLMや音声処理はそれぞれ別のPCに任せることもできます。 |
+
+### 動作確認済みの構成例
+
+開発者がサーバーとブラウザ用のPCを分けて動作を確認した例です。**最低動作要件ではありません。**
+
+| 役割 | 項目 | 動作確認環境 |
+|---|---|---|
+| サーバー | CPU・メモリ | AMD Ryzen 9 5950X・80 GB |
+| サーバー | LLM 1モデルあたりのGPU | NVIDIA GeForce RTX 3080 Ti 1枚（VRAM 12 GB） |
+| サーバー | LLM推論エンジン | PolyStrata |
+| サーバー | 動作確認済みのLLM | `Gemma4 26B A4B`、`Qwen3.8-Flash-Next` |
+| クライアント（ブラウザ） | CPU・メモリ | Intel Celeron N5105・16 GB |
+
+アバターの描画はブラウザが担当します。クライアント側の負荷は、VRMモデルの複雑さや、3D壁紙・顔検出の利用状況によって変わります。
+
+### 対応する音声処理
+
+[読み上げ（TTS）](#読み上げ任意)と[マイク入力（STT）](#マイクで話しかける任意)は個別に設定できます。たとえば、読み上げにはirodori-cpu、マイク入力にはfaster-whisperを使えます。
+
+| ソフトウェア・サービス | 音声合成（TTS） | 音声認識（STT） |
+|---|:---:|:---:|
+| Style-Bert-VITS2 | 対応 | — |
+| faster-whisper | — | 対応 |
+| [speech.cpp](https://github.com/nyosegawa/speech.cpp) | 対応 | 対応 |
+| [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) | 対応 | — |
+| その他のOpenAI互換API | 提供元による | 提供元による |
+
+speech.cppとirodori-cpuにはOpenAI互換APIで接続します。ほかのサービスを使う場合は、[音声合成](#音声合成openai互換apiを読み上げに使う)には `/v1/audio/speech`、[音声認識](#openai互換apiを音声認識に使う)には `/v1/audio/transcriptions` が利用できるか確認してください。
+
+### Hermes Agentの接続設定
 
 Hermesは次の設定(.env)で起動している前提です。
 

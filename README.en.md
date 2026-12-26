@@ -6,7 +6,19 @@
 
 **[What’s New and How to Use It](WHATS_NEW.en.md)**
 
-Avatar Gateway is a local conversation application that presents replies from HermesAgent through a VRM avatar, facial expressions, lip sync, and optional speech. The initial release focuses on conversations between one person and one AI in Firefox or a Chromium-based browser. It is distributed as source code for users who can install and operate Hermes Agent and its related services.
+**Think of Avatar Gateway as a mascot costume for your AI agent.**
+
+Who’s inside? The same Hermes Agent you already use. Pick your favorite VRM avatar and a voice, and your agent can chat with you using facial expressions and gestures.
+
+You can also ask your agent to handle tasks, share your screen, and approve actions before they run.
+
+You can pair a local or cloud-based LLM with the speech recognition (STT) and speech synthesis (TTS) services that suit your setup.
+
+![System overview. Avatar Gateway connects you to Hermes Agent, which uses an LLM. Speech recognition and speech synthesis are optional.](docs/images/system-overview.en.svg)
+
+When you send a message in your browser, Avatar Gateway passes it to Hermes Agent. Hermes Agent keeps track of the conversation, uses a large language model (LLM) to generate a reply, and runs tools as needed. Avatar Gateway displays the reply along with the avatar’s expressions and gestures.
+
+You can start chatting with text alone. The dashed lines show two optional features. [Speech to text (STT)](#microphone-input-optional) transcribes what you say into the microphone. [Text to speech (TTS)](#speech-output-optional) reads replies aloud. You can use either feature on its own and choose a supported engine or API for each.
 
 > **Before you start:** What Avatar Gateway can do depends on the LLM you use and the capabilities of Hermes Agent. Using Avatar Gateway does not enable tasks that Hermes Agent itself cannot perform. The models used for verification were `Gemma4 26B A4B` and `Qwen3.8-Flash-Next`. Basic conversations and avatar behavior were verified with Gemma4, though tool calls were not always reliable. In our tests, `Qwen3.8-Flash-Next` performed very well as an agent.
 
@@ -19,6 +31,10 @@ The application interface supports Japanese and English. Japanese is the default
 - [Features](#features)
     - [Added Features (Chronological)](#added-features)
 - [Requirements](#requirements)
+    - [Deployment options](#deployment-options)
+    - [Example setup tested by the developer](#example-setup-tested-by-the-developer)
+    - [Supported speech services](#supported-speech-services)
+    - [Hermes Agent connection settings](#hermes-agent-connection-settings)
 - [1. Initial Configuration](#1-initial-configuration)
 - [2. Prepare the Frontend](#2-prepare-the-frontend)
 - [3. Start the Backend](#3-start-the-backend)
@@ -113,11 +129,53 @@ The application interface supports Japanese and English. Japanese is the default
 
 ## Requirements
 
-- Python 3.11 or later
-- Node.js 20 or later
-- HermesAgent API Server (included with Hermes Agent)
+![Hamuko holds a checklist and introduces the computers, microphone, and speaker.](docs/images/hamuko_requirements.png)
 
-Voice services and a replacement VRM are optional; see [Optional Features and Settings](#optional-features-and-settings).
+- On the device you use for chat, use Firefox or a Chromium-based browser such as Google Chrome or Microsoft Edge with WebGL 2.0 enabled.
+- On the computer running Avatar Gateway, install Python 3.11 or later to run the backend and Node.js 20 or later to build the frontend.
+- For conversations, configure Hermes Agent to use an LLM and enable its built-in API Server.
+
+Voice services and a replacement VRM are optional. See [Optional Features and Settings](#optional-features-and-settings).
+
+### Deployment options
+
+You can run Avatar Gateway on one computer or split the work across several devices. How much memory and GPU power you need depends largely on where you run the LLM and process speech.
+
+| Setup | How it works |
+|---|---|
+| All on one computer | Run the browser, Avatar Gateway, Hermes Agent, the LLM, and any speech engines on the same computer. Allow enough memory to run your chosen models together. |
+| External services | Connect Hermes Agent to a cloud LLM to offload language processing. If you also use external speech APIs or CPU-based speech engines, you can run Avatar Gateway without a dedicated GPU. |
+| Multiple computers | Run Avatar Gateway and Hermes Agent on a server and [chat from a browser on another device](#use-from-another-device-on-the-lan-optional). You can also run the LLM and speech services on separate computers. |
+
+### Example setup tested by the developer
+
+The developer tested this setup with separate computers for the server and the browser. **These specifications are not minimum requirements.**
+
+| Role | Component | Tested configuration |
+|---|---|---|
+| Server | CPU and RAM | AMD Ryzen 9 5950X, 80 GB |
+| Server | GPU per LLM | One NVIDIA GeForce RTX 3080 Ti (12 GB VRAM) |
+| Server | LLM inference engine | PolyStrata |
+| Server | LLMs tested | `Gemma4 26B A4B`, `Qwen3.8-Flash-Next` |
+| Client (browser) | CPU and RAM | Intel Celeron N5105, 16 GB |
+
+The browser renders the avatar. The load on the client depends on the complexity of the VRM model and whether you use 3D backgrounds or face detection.
+
+### Supported speech services
+
+You can configure [speech output (TTS)](#speech-output-optional) and [microphone input (STT)](#microphone-input-optional) independently. For example, you can use irodori-cpu to read replies aloud and faster-whisper to transcribe your speech.
+
+| Software or service | Text to speech (TTS) | Speech to text (STT) |
+|---|:---:|:---:|
+| Style-Bert-VITS2 | Yes | — |
+| faster-whisper | — | Yes |
+| [speech.cpp](https://github.com/nyosegawa/speech.cpp) | Yes | Yes |
+| [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) | Yes | — |
+| Other OpenAI-compatible APIs | Depends on the provider | Depends on the provider |
+
+Avatar Gateway connects to speech.cpp and irodori-cpu through their OpenAI-compatible APIs. For other providers, check that they offer `/v1/audio/speech` for [speech output](#openai-compatible-speech-output) or `/v1/audio/transcriptions` for [microphone input](#openai-compatible-microphone-input).
+
+### Hermes Agent connection settings
 
 Hermes is expected to run with these settings:
 

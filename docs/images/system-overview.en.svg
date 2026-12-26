@@ -1,0 +1,127 @@
+<!-- Avatar Gateway を中心に、会話の経路と個別に選べる音声機能を示します。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="540" viewBox="0 0 920 540"
+     xml:lang="en" role="img" aria-labelledby="title desc">
+  <title id="title">How Avatar Gateway works</title>
+  <desc id="desc">You chat with Hermes Agent through Avatar Gateway. Hermes Agent uses an LLM. Speech recognition and speech synthesis are optional.</desc>
+  <defs>
+    <linearGradient id="gateway" x2="1" y2="1">
+      <stop stop-color="#243c85"/>
+      <stop offset="1" stop-color="#5142ac"/>
+    </linearGradient>
+    <style>
+      text { font: 500 18px Arial, "Noto Sans CJK JP", "Yu Gothic", sans-serif; fill: #374a65 }
+      .name { font-size: 24px; font-weight: 700; fill: #172b4b }
+      .base { fill: #f4f7fc; stroke: #cbd7e8 }
+      .card { fill: #fff; stroke: #b3c5df; stroke-width: 1.5 }
+      .link { fill: none; stroke: #506989; stroke-width: 2.5 }
+      .label { font-size: 17px; fill: #405675 }
+      .voice { fill: #ecfaf7; stroke: #218276; stroke-width: 2; stroke-dasharray: 7 5 }
+      .teal { fill: #10695f; font-weight: 700 }
+      .sound { fill: none; stroke: #16776d; stroke-width: 2.5 }
+      .white { fill: #fff }
+      @media (prefers-color-scheme: dark) {
+        text { fill: #d0dced }
+        .base { fill: #101927; stroke: #354359 }
+        .card { fill: #1e2b40; stroke: #526986 }
+        .name { fill: #f1f6ff }
+        .label { fill: #c0d0e8 }
+        .link { stroke: #a9bcdd }
+        .voice { fill: #123437; stroke: #58cbbb }
+        .teal { fill: #86ead6 }
+        .sound { stroke: #75dfcf }
+      }
+    </style>
+    <!-- 共通の矢印で、入力と結果が往復することを示します。 -->
+    <g id="exchange" class="link" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0v32M-6 6l6-6 6 6M-6 26l6 6 6-6"/>
+    </g>
+    <g id="optional" class="sound" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0h42" stroke-dasharray="5 4"/>
+      <path d="M6-6L0 0l6 6M36-6l6 6-6 6"/>
+    </g>
+  </defs>
+
+  <rect class="base" x="1" y="1" width="918" height="538" rx="24"/>
+
+  <!-- モデルへの問い合わせは Hermes Agent が担当します。 -->
+  <rect class="card" x="262" y="20" width="396" height="80" rx="16"/>
+  <g transform="translate(310 60)">
+    <circle r="28" fill="#e1ebff"/>
+    <path d="M-13-8L0-16 13-8V8L0 16-13 8ZM-13-8L0 0 13-8M0 0v16" fill="none" stroke="#325dac" stroke-width="2.5"/>
+    <g fill="#325dac">
+      <circle cx="-13" cy="-8" r="3.5"/><circle cx="13" cy="-8" r="3.5"/>
+      <circle r="3.5"/><circle cy="16" r="3.5"/>
+    </g>
+  </g>
+  <text class="name" x="356" y="54">LLM</text>
+  <text x="356" y="81">Reasoning and text generation</text>
+  <use href="#exchange" x="460" y="107"/>
+  <text class="label" x="478" y="129">Request and response</text>
+
+  <rect class="card" x="262" y="146" width="396" height="80" rx="16"/>
+  <g transform="translate(310 186)">
+    <circle r="28" fill="#ede6ff"/>
+    <g fill="none" stroke="#6a43b5" stroke-width="2.8" stroke-linecap="round">
+      <rect x="-15" y="-10" width="30" height="23" rx="8"/>
+      <path d="M0-10v-6M-6 0v3M6 0v3M-19-2v6M19-2v6"/>
+    </g>
+    <circle cy="-16" r="3" fill="#6a43b5"/>
+  </g>
+  <text class="name" x="356" y="180">Hermes Agent</text>
+  <text x="356" y="207">Conversation, memory and tools</text>
+  <use href="#exchange" x="460" y="233"/>
+  <text class="label" x="478" y="255">Messages and replies</text>
+
+  <!-- 中央のアバターは、ブラウザでの会話と表現を担当する部分です。 -->
+  <rect x="262" y="272" width="396" height="136" rx="20" fill="url(#gateway)"/>
+  <g transform="translate(331 340)">
+    <circle r="50" fill="#fff" fill-opacity=".13"/>
+    <path d="M-33 38Q-30 17 0 17T33 38Q0 61-33 38" fill="#f7ac52"/>
+    <path d="M-15 27L0 41 15 27" fill="#fff4db"/>
+    <path d="M-31-8L-35-37Q-34-44-12-29Q0-33 12-29Q34-44 35-37L31-8Q38 25 0 25T-31-8" fill="#ffce83"/>
+    <path d="M-29-32L-17-25-27-18ZM29-32L17-25 27-18Z" fill="#d7776c"/>
+    <path d="M-28 6Q-22-5 0 0Q22-5 28 6Q24 25 0 25T-28 6" fill="#fff6e2"/>
+    <g fill="#342c54">
+      <ellipse cx="-13" cy="-4" rx="3.5" ry="5"/><ellipse cx="13" cy="-4" rx="3.5" ry="5"/>
+      <path d="M-4 4Q0 2 4 4L0 8Z"/>
+    </g>
+    <path d="M-8 9Q-4 14 0 8Q4 14 8 9" stroke="#342c54" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M-35-4C-35-48 35-48 35-4M38 4Q40 19 18 19" fill="none" stroke="#232653" stroke-width="5"/>
+    <g fill="#9ce9fa" stroke="#232653" stroke-width="3">
+      <rect x="-42" y="-10" width="12" height="23" rx="6"/><rect x="30" y="-10" width="12" height="23" rx="6"/>
+      <rect x="10" y="15" width="13" height="8" rx="4"/>
+    </g>
+  </g>
+  <text class="name white" x="397" y="324" style="font-size:27px">Avatar Gateway</text>
+  <text class="white" x="397" y="353">Chat and VRM avatar</text>
+  <text class="white" x="397" y="380">Expressions and lip sync</text>
+
+  <!-- 音声入力と読み上げは個別に選べるので、それぞれ点線で結びます。 -->
+  <use href="#optional" x="213" y="340"/>
+  <use href="#optional" x="665" y="340"/>
+  <g text-anchor="middle">
+    <rect class="voice" x="18" y="263" width="188" height="154" rx="18"/>
+    <g class="sound" transform="translate(112 300)" stroke-linecap="round">
+      <rect x="-7" y="-18" width="14" height="24" rx="7"/>
+      <path d="M-14-3a14 14 0 0 0 28 0M0 11v7M-7 18H7"/>
+    </g>
+    <text class="name" x="112" y="348">STT</text>
+    <text x="112" y="375">Speech to text</text>
+    <text class="teal" x="112" y="401">Optional</text>
+    <rect class="voice" x="714" y="263" width="188" height="154" rx="18"/>
+    <g class="sound" transform="translate(808 300)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-18-7h8L1-16v32L-10 7h-8ZM8-8q8 8 0 16M14-14q14 14 0 28"/>
+    </g>
+    <text class="name" x="808" y="348">TTS</text>
+    <text x="808" y="375">Text to speech</text>
+    <text class="teal" x="808" y="401">Optional</text>
+  </g>
+
+  <use href="#exchange" x="460" y="415"/>
+  <text class="label" x="478" y="437">Text, voice and visuals</text>
+  <rect class="card" x="330" y="454" width="260" height="66" rx="33"/>
+  <g class="link" transform="translate(380 487)" stroke-linecap="round">
+    <circle cy="-7" r="7"/><path d="M-14 14a14 11 0 0 1 28 0"/>
+  </g>
+  <text class="name" x="482" y="495" text-anchor="middle">You</text>
+</svg>
