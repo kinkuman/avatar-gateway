@@ -124,12 +124,14 @@ export function createDance(
   clock: DanceClock,
   energyOf: (t: number) => number,
   baseRotations?: Map<string, THREE.Quaternion>,
+  restHips?: THREE.Vector3,
 ): DanceController | null {
   const get = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name)
   const hips = get('hips')
   if (!hips) return null
   const side = detectSideSign(vrm)
-  const origin = hips.position.clone()
+  // 曲の読込時に体重が片脚に乗っていても、ダンスの中心は立位に固定します。
+  const origin = (restHips ?? hips.position).clone()
 
   const cache = new Map<string, { node: ReturnType<typeof get>, base: THREE.Quaternion }>()
   const capture = (name: VRMHumanBoneName) => {
@@ -147,7 +149,9 @@ export function createDance(
   return {
     update(time: number, weight: number): void {
       const pose = computeDancePose(clock, time, side, energyOf(time))
-      hips.position.copy(origin)
+      // 待機から移る間はそのフレームの腰位置を残し、足運びと同時に切り替えます。
+      if (restHips) hips.position.lerp(origin, weight)
+      else hips.position.copy(origin)
       hips.position.x += pose.hipsOffset.x * weight
       hips.position.y += pose.hipsOffset.y * weight
       for (const [name, delta] of pose.deltas) {

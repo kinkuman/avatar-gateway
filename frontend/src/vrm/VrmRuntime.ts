@@ -12,6 +12,7 @@ import type {
   VrmTouchRegion,
 } from '../types'
 import { shouldHoldBlinkDuringExpression } from './expressionBlinkGate'
+import { IdleMotion } from './idle/IdleMotion'
 import { PerlinNoise2D } from './PerlinNoise2D'
 import type { PrimaryMotionKind, StaticVrmPose } from './VrmaPlayer'
 import { createDance, type DanceController } from '../dance/dance'
@@ -66,6 +67,8 @@ export class VrmRuntime {
   private readonly restRotations = new Map<VRMHumanBoneName, THREE.Quaternion>()
   private readonly restPositions = new Map<VRMHumanBoneName, THREE.Vector3>()
   private readonly random: () => number
+  private readonly idle?: IdleMotion
+  private readonly morphNames = new Map<string, string>()
   private readonly noise: PerlinNoise2D
   private readonly timeDomainData = new Float32Array(2048)
   private readonly expressionValues = new Map<ExpressionName, number>()
@@ -133,7 +136,9 @@ export class VrmRuntime {
   private danceHappyResumeAt = -1
   private danceHappyLastEnd = -1
 
-  constructor(private readonly vrm: VRM, private readonly config: AvatarMotionConfig) {
+  /** モデルの交換時には接地点と仕草の時計も作り直します。 */
+  constructor(private readonly vrm: VRM, private readonly config: AvatarMotionConfig, enhancedIdle = true) {
+    if (enhancedIdle) this.idle = new IdleMotion(vrm, seededRandom(config.seed ^ 0x16))
     this.random = seededRandom(config.seed)
     this.noise = new PerlinNoise2D(config.seed)
     this.captureRestPose(VRMHumanBoneList)
@@ -163,8 +168,11 @@ export class VrmRuntime {
   private resolveExpressionNames(): void {
     const manager = this.vrm.expressionManager
     if (!manager) return
+    for (const { expressionName } of manager.expressions) {
+      this.morphNames.set(expressionName.toLowerCase(), expressionName)
+    }
     for (const name of EXPRESSION_NAMES) {
-      const resolved = EXPRESSION_ALIASES[name].find((candidate) => manager.getExpression(candidate) !== null)
+      const resolved = EXPRESSION_ALIASES[name].map(key => this.morphNames.get(key.toLowerCase())).find(Boolean)
       if (resolved) this.resolvedExpressionNames.set(name, resolved)
     }
   }
@@ -292,7 +300,10 @@ export class VrmRuntime {
   attachDance(timeline: DanceTimeline): boolean {
     this.danceTimeline = timeline
     // 基準はBase Pose適用前のRest。attach時点姿勢を基準にすると腕だけ二重オフセットになる。
-    this.danceController = createDance(this.vrm, timeline, (t) => energyAt(timeline, t), this.restRotations)
+    this.danceController = createDance(
+      this.vrm, timeline, (t) => energyAt(timeline, t), this.restRotations,
+      this.idle ? this.restPositions.get('hips') : undefined,
+    )
     this.danceElapsed = 0
     this.danceHappyBlend = 0
     this.danceBlinkActive = false
@@ -358,6 +369,15 @@ export class VrmRuntime {
 
     this.applyPrimaryPose()
     this.updateFaceFollow(delta)
+    this.idle?.step(delta, {
+      blocked: this.primaryMotionActive || this.danceWeightTarget > 0 || this.danceWeight > 0.004,
+      primary: this.primaryMotionWeight,
+      dance: this.danceWeight,
+      follow: this.faceFollowPose.weight,
+      active: this.state === 'idle',
+      tag: this.agentExpression !== 'neutral',
+      speaking: this.state === 'speaking',
+    })
     this.updateGaze(delta)
     this.updateBody(delta, elapsed)
     this.updateExpressions(delta, elapsed)
@@ -483,6 +503,10 @@ export class VrmRuntime {
     this.applyProceduralRotation('leftUpperArm', 0, 0, radians(leftArm) * armWeight)
     this.applyProceduralRotation('rightUpperArm', 0, 0, radians(rightArm) * armWeight)
 
+    this.idle?.apply(this.motionWeight, this.faceFollowPose.weight, (bone, x, y, z) => {
+      this.applyProceduralRotation(bone as VRMHumanBoneName, x, y, z)
+    })
+
     // 主動作へ小さく加算し、タッチのために再生中VRMAを停止または差し替えません。
     const recoil = this.updateTouchRecoil(Math.min(delta, 1 / 30))
     const recoilScale = this.primaryMotionActive ? this.config.touchRecoil.primaryMotionScale : 1
@@ -493,8 +517,12 @@ export class VrmRuntime {
     this.applyProceduralRotation('chest', pitch * 0.4, 0, roll * 0.4)
     this.applyProceduralRotation('neck', pitch * 0.15, 0, roll * 0.15)
     this.updateChestTouchRecoil(Math.min(delta, 1 / 30), recoilScale)
+    // 腰を撫でたときは先に骨盤を動かし、脚を直接触ったときは接地後に反応させます。
+    const pelvisTouch = this.idle && ['tail', 'hips', 'groin'].includes(this.touchFollowRegion ?? '')
+    if (pelvisTouch) this.updateTouchFollowMotion(Math.min(delta, 1 / 30))
+    this.idle?.ground(this.motionWeight)
     this.updateLocalTouchRecoils(Math.min(delta, 1 / 30), recoilScale)
-    this.updateTouchFollowMotion(Math.min(delta, 1 / 30))
+    if (!pelvisTouch) this.updateTouchFollowMotion(Math.min(delta, 1 / 30))
 
     // ダンスは全プロシージャル合成後にslerpで寄せ、重み1で待機微動を置き換える。
     if (danceNow && this.danceController) {
@@ -790,6 +818,13 @@ export class VrmRuntime {
   private updateGaze(delta: number): void {
     const lookAt = this.vrm.lookAt
     if (!lookAt) return
+    if (this.idle) {
+      const gaze = this.idle.gaze(lookAt)
+      const { weight, lookYaw, lookPitch } = this.faceFollowPose
+      lookAt.yaw = THREE.MathUtils.lerp(gaze.yaw, lookYaw, weight)
+      lookAt.pitch = THREE.MathUtils.lerp(gaze.pitch, lookPitch, weight)
+      return
+    }
     const { saccade } = this.config
     if (this.saccadeTimer > saccade.minInterval && this.random() < saccade.probability) {
       this.saccadeYaw = (this.random() * 2 - 1) * saccade.radiusDegrees
@@ -828,7 +863,12 @@ export class VrmRuntime {
       const next = THREE.MathUtils.lerp(current, target, blend)
       this.expressionValues.set(name, next)
       const resolved = this.resolvedExpressionNames.get(name)
-      if (resolved) manager.setValue(resolved, next)
+      // 微表情は最終出力だけに重ね、瞬き抑制と次フレームの感情判定には戻しません。
+      if (resolved) {
+        const micro = this.idle && name !== 'sad' && name !== 'angry' && !manager.getExpression(resolved)?.isBinary
+          ? this.idle.expression[name] : 0
+        manager.setValue(resolved, Math.max(next, micro))
+      }
     }
     if (danceActive && this.danceTimeline) {
       // タイムラインの瞬きスケジュールを優先発火させ、通常瞬きは裏で走り続けさせる。
@@ -911,6 +951,12 @@ export class VrmRuntime {
       }
     }
 
+    // 自然な瞬き・薄目・深呼吸は同じ時計から受け取り、別の瞬きを重ねません。
+    if (this.idle && this.danceWeight <= 0.004) {
+      this.blinkActive = false
+      this.applyBlink(manager, this.idle.blink, this.idle.blink)
+      return
+    }
     const config = this.config.blink
     if (!this.blinkActive) {
       const noise = this.noise.perlin2(elapsed * config.noiseTimeScale, 220)
@@ -945,15 +991,14 @@ export class VrmRuntime {
 
   /** 左右別モーフがあるモデルと、単一blinkだけのモデルで同じ開閉量を反映します。 */
   private applyBlink(manager: NonNullable<VRM['expressionManager']>, left: number, right: number): void {
-    const hasSeparateEyes = manager.getExpression('blinkLeft') != null
-      && manager.getExpression('blinkRight') != null
-    if (hasSeparateEyes) {
-      manager.setValue('blink', 0)
-      manager.setValue('blinkLeft', left)
-      manager.setValue('blinkRight', right)
-      return
+    const both = this.morphNames.get('blink')
+    const l = this.morphNames.get('blinkleft')
+    const r = this.morphNames.get('blinkright')
+    if (both) manager.setValue(both, l && r ? 0 : Math.max(left, right))
+    if (!both || (l && r)) {
+      if (l) manager.setValue(l, left)
+      if (r) manager.setValue(r, right)
     }
-    manager.setValue('blink', Math.max(left, right))
   }
 
   /** 瞬き時間、カーブ、片目の左右を毎回変え、繰り返し感を弱めます。 */
@@ -989,6 +1034,11 @@ export class VrmRuntime {
       // 発話解析が無音でも口を開け続けないよう、ダンス口曲線は重みで淡く合成する。
       mouth = Math.max(mouth, mouthAt(this.danceTimeline, this.danceElapsed) * this.danceWeight)
     }
-    this.vrm.expressionManager?.setValue('aa', mouth)
+    const aa = this.morphNames.get('aa')
+    const manager = this.vrm.expressionManager
+    if (manager && aa) {
+      const micro = manager.getExpression(aa)?.isBinary ? 0 : this.idle?.expression.aa ?? 0
+      manager.setValue(aa, Math.max(mouth, micro))
+    }
   }
 }

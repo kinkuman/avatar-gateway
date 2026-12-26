@@ -1125,7 +1125,9 @@ export default function VrmStage({
           castOffControllerRef.current = new CastOffController(vrm)
           setCastOffAvailable(castOffControllerRef.current.hasTargets())
         }
-        runtime = new VrmRuntime(vrm, defaultAvatarMotion)
+        // URL で旧待機を選べるようにし、比較時もモデルと設定を共通にします。
+        const enhancedIdle = new URLSearchParams(window.location.search).get('idle') !== 'legacy'
+        runtime = new VrmRuntime(vrm, defaultAvatarMotion, enhancedIdle)
         const currentTouchInteraction = touchInteractionRef.current
         touchControllerRef.current = new VrmTouchController(
           vrm,
