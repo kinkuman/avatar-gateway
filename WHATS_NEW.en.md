@@ -2,6 +2,18 @@
 
 [日本語](WHATS_NEW.md) · [Back to README](README.en.md)
 
+## Improved Idle Animations
+
+Your avatar now moves more naturally while idle. Even between conversations, you can enjoy the little gestures your avatar makes to pass the time.
+
+- Added 12 gestures, including rolling the shoulders, stretching the neck, taking a deep breath, and glancing sideways.
+- Your avatar naturally shifts between six resting poses, such as slouching slightly or bending one elbow.
+- Gestures can be combined, with variations in timing and intensity to make movements feel less repetitive.
+- Your avatar gently shifts weight from side to side while keeping both feet planted on the ground.
+- Subtle movements of the eyes, eyelids, and lips bring more life to your avatar's face.
+
+No additional setup is needed. Just display your avatar as usual and watch for a while.
+
 ## Parallax View
 
 Try looking through the screen as if it were a window. Your webcam tracks your face, and the view shifts as you move your head from side to side, up and down, or closer to and farther from the screen.
